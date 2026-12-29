@@ -1,0 +1,28 @@
+# build outputs
+build/
+*.o
+*.elf
+*.map
+*.ppm
+*.bin
+*.cue
+*.png
+!docs/images/*.png
+!assets/generated/spritesheet_preview.png
+
+# python
+__pycache__/
+*.pyc
+
+# local toolchain checkouts / extracted releases (never committed)
+toolkit/
+_dl/
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# emulator save dirs created in the working directory
+.pcfxemu/

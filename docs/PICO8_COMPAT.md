@@ -1,0 +1,133 @@
+# PICO-8 compatibility notes
+
+What the port's runtime (`src/p8.c`) implements, what it deliberately does
+not, and every place it differs from a real PICO-8. The cartridge is the
+specification; each item says how it is handled here.
+
+## Numbers and maths
+
+| PICO-8 | Port | Notes |
+|---|---|---|
+| 16.16 fixed point numbers | `p8fix` (`int32_t`), `P8_ONE = 65536` | identical layout |
+| `flr(x)` | `p8_flr(v) = v >> 16` | arithmetic shift = floor |
+| `abs/sgn/min/max/mid` | `p8_abs/p8_sgn/p8_min/p8_max/p8_mid` | `mid(a,b,c)` same as PICO-8 |
+| `sin(t)`, `cos(t)` | `p8_sin`, `p8_cos` | `t` in turns (1.0 = full circle), 256-entry table, result clamped to ±65534 |
+| `sqrt(x)` | `p8_sqrt` | 64-bit integer square root of `x << 16` |
+| `x % y` | `fmod_floor` in `game.c` | Lua `%` is floored, not C `%` |
+| `rnd(n)` | `p8_rnd(n)` | own xorshift32; **not** PICO-8's PRNG |
+| `rnd()` (no arg) | not needed yet | add in v4 with `rndi` if the cart needs it |
+| `srand(seed)` | `p8_srand(seed)` | 0 replaced by a constant to keep xorshift alive |
+
+## Screen and colour
+
+- 128x128, 16 colours, one byte per pixel in `p8_screen[]`, values 0..15.
+- Palette: PICO-8's standard 16 colours. On the PC-FX they are converted to
+  HuC6261 Y8U4V4 via the toolkit's `rgb_to_yuv.py` (approximate, slightly
+  different hues from an RGB display).
+- Colour 0 is the PC-FX transparent index; the backdrop is black, so index 0
+  looks black on the PC-FX too. (Only BG0 is enabled, so nothing shows
+  through.)
+- `cls()` fills the screen with 0 (PICO-8 `cls()` default).
+
+## Fill patterns (`fillp`) and two-colour fills
+
+PICO-8's fill pattern is a 16-bit 4x4 tile; bit 15 is the top-left pixel
+(row-major, highest bit first). `p8_fillp(p)` takes the PICO-8 number: low 16
+bits are the pattern, `0` means solid. The fractional flag bits
+(transparency / sprites / secondary palette / invert) are **not** implemented
+(v1 does not use them).
+
+Two-colour fills: in PICO-8 a colour argument can carry a second colour in
+its high nibble (`rectfill(..., 0xFE)` = colours `0xF` and `0xE`). The cart's
+`lv_sky` relies on this (`254`, `239`, `252`, `204`, `209`, `237`, `96`, `16`,
+`33`).
+
+The port's rule in `plot()`:
+
+| colour argument | pattern bit = 1 | pattern bit = 0 |
+|---|---|---|
+| `col <= 0x0F` (single colour) | draw `col` | leave pixel untouched |
+| `col` has high nibble set | draw **high** nibble | draw **low** nibble |
+
+**Fidelity flag:** the two-colour nibble order is inferred from the cart's
+data: with "1 → high nibble" all four `lv_sky` gradients are monotonic (night
+goes black → sparse grey haze → blue → purple glow; dusk goes blue → lavender →
+solid lavender → pink). The opposite order would put a 75%-grey band at the
+top of the night sky. This has not been compared against a real PICO-8 frame;
+if it ever is and the result differs, swap `hi` and `lo` in `plot()`.
+
+## Draw palette (`pal`)
+
+- `p8_pal(a, b)` remaps colour `a` to `b` for subsequent drawing
+  (`pal(a,b)`); `p8_pal_reset()` is `pal()`. The remap is applied to the final
+  colour index after fill/two-colour selection.
+- `pal(tbl, p)` and secondary palettes are not implemented (not used yet).
+- Colours already on screen are unaffected (matches PICO-8's default draw
+  palette, not `pal(tbl, 1)` screen remaps).
+
+## Primitives
+
+All coordinates are 16.16 and floored, as in PICO-8.
+
+| Call | Implementation | Deviations |
+|---|---|---|
+| `pset(x,y,c)` | `plot(flr(x), flr(y), c)` | none known |
+| `rectfill(x0,y0,x1,y1,c)` | normalises corner order, clips to screen, per-pixel `plot` | none known |
+| `rect(...)` | 4 edges via `plot` | none known |
+| `circfill(x,y,r,c)` | integer radius `flr(r)`; for each row `dx = isqrt(r²-dy²)` | scanline form of a filled circle; PICO-8's exact edge pixels may differ by 1 px for some radii |
+| `circ(x,y,r,c)` | midpoint circle on integer radius | may differ by a pixel from PICO-8 |
+| `line(x0,y0,x1,y1,c)` | integer Bresenham on floored endpoints | may differ by a pixel on steep/shallow diagonals |
+| `spr(n,x,y,w,h,fx,fy)` | `w`×`h` sprites from `n` (sheet row stride 16 sprites), top-left at floor(x,y), colour 0 transparent, optional x/y flip | `palt()` not implemented (colour 0 is always transparent) |
+| `sspr(sx,sy,sw,sh,dx,dy,dw,dh,fx,fy)` | nearest-neighbour stretch, destination top-left floored, `dw`,`dh` floored, colour 0 transparent | good enough for the 8x8→32x32 title art |
+| `map(...)` | **not yet** | v2 (map data is already extracted) |
+| `tline` | not needed | — |
+
+## Text (`print`)
+
+- The port uses its **own 3x5 font** in a 4x6 cell (`src/p8_font.h`, ASCII
+  32..126 plus a descender row). It is not PICO-8's glyph bitmap; letter
+  shapes differ, the 4 px advance and the wide/tall geometry match.
+- P8SCII control codes used by the cart: `^w` (wide: glyph 2x horizontally,
+  advance 8 px) and `^t` (tall: glyph 2x vertically, 12 px line height).
+  In the C sources they are written as `'^'` followed by the letter, e.g.
+  `"^w^t" "b"` (in the Lua cartridge `"\^w\^t"` is a single control byte per
+  code; the extractor does not need to translate Lua strings because the
+  strings used for the title are re-authored in `game.c`).
+  Both flags toggle and persist for the rest of the call, matching
+  `"^w^t"..char` used per letter in the title.
+- `print` outlines (`outp`) are drawn as 4 separate offset prints, exactly
+  like the cart.
+- No automatic newline/wrap, no `?` shorthand, no `\n` handling: not used.
+- Centred text helper `pc(s,y,c) = print(s, 64 - #s*2, y, c)` is in the cart
+  and will arrive with the v2 HUD/results.
+
+## Sprites, flags, map
+
+- Sprite sheet stored nibble-packed (`p8_gfx[y][x>>1]`, low nibble = even x);
+  `p8_gfx_pixel(x,y)` reads it. It is the cart's full 128x128 sheet; the art
+  only uses sprites 0..127 (rows 0..63), rows 64..127 hold level maps 3 and 4
+  and are never read as sprites.
+- `p8_fget(sprite, flag)` reads the extracted `p8_gff[256]`: bit 0 = solid,
+  bit 1 = loose pollen tile, bit 2 = hive, bit 3 = flower; the high nibble of
+  flower tiles encodes the pollen colour used by `pal(10, fget(f.col)\16)`.
+- `p8_levels[4][2048]`: level order 1..4 as loaded by
+  `reload(0x2000, s[20], 0x800)` (sources 0x2000, 0x2800, 0x1000, 0x1800).
+- `p8_map[2048]` is the live map; `p8_mget/p8_mset` use 128x16 tiles.
+  `p8_reload(dst, src, len)` mirrors `reload()` against a virtual cartridge
+  image (sheet 0x0000..0x1FFF + original map 0x2000..0x2FFF).
+
+## Controls
+
+`btn(i)` bits used by the cart: 0 left, 1 right, 2 up, 3 down, 4 O (z), 5 X
+(x). `game_set_buttons(mask)` carries them; `zx()` (btn 4/5 or keyboard
+`stat(34)`) becomes btn 4/5 only — the keyboard path is dropped.
+
+## Things the cart uses that are intentionally not implemented
+
+| PICO-8 feature | v1 treatment | Planned |
+|---|---|---|
+| `sfx`, `music` | no-ops (silent) | v5 |
+| `cartdata`, `dget`, `dset` | not called | v4 (PC-FX backup RAM) |
+| `menuitem`, `poke(0x5f2c/0x5f2d)`, `stat(30..34)` | ignored | never (PC-FX has no PICO-8 host layer) |
+| `fillp` fractional flags, `palt`, `pal(tbl, p)`, `sspr` fractional sizes | unsupported | only if a later version needs them |
+| `time()` / `t()` | not used | — |

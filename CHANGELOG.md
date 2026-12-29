@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to the BEE DAY PC-FX port. Versions are milestone
+releases: one entry per version, each with its own document in
+`docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
+is never modified.
+
+## v1.0.0 — 2026-12-29 — Foundation & title screen
+
+First version that boots on the PC-FX and shows the game's title screen.
+Details, verification evidence and known gaps: [docs/versions/v1.md](docs/versions/v1.md).
+
+### Added
+- **Asset pipeline** `tools/p8_extract.py`: extracts the 128x128 4bpp sprite
+  sheet, the 256 sprite-flag bytes, and all four 128x16 level maps from the
+  `.p8` (levels 3/4 come from the cart's shared spritesheet/map memory, found
+  by decoding `reload(0x2000, s[20], 0x800)` against `lv_sky`). Also keeps the
+  raw SFX/music text and the two attract-mode input tapes for later versions.
+- **Portable PICO-8 runtime** (`src/p8.c`, `src/p8.h`): 16.16 fixed-point
+  maths (`sin`/`cos`/`sqrt`/`rnd`), 128x128 16-colour screen, `fillp` including
+  two-colour fills, draw palette (`pal`), `pset`, `rectfill`, `rect`,
+  `circfill`, `circ`, `line`, `spr`, `sspr`, `print` with P8SCII wide/tall
+  control codes, map/`mget`/`mset`/`fget`/`reload`.
+- **Ported title screen** (`src/game.c`): `lv_sky` table, `title_sky`,
+  `draw_sky` (background, 7 dithered horizon bands, stars, landmark, ground),
+  `draw_hills`, `draw_clouds`, `draw_title` (bobbing bee logo, wing frame,
+  wide/tall "bee day" title with outline, blinking "press button to start").
+- **Host harness** (`src/main_host.c`): runs the same C on Windows/Linux,
+  scripted buttons, PPM frame dumps; used to check all four sky variants.
+- **PC-FX target** (`src/main_pcfx.c`): KING BG0 256-colour bitmap, 128x128
+  source pages in KRAM (double buffered), affine registers `A=0x0080`,
+  `D=0x0089` stretch the 128x128 screen over the full 256x240 display;
+  60 Hz field pacing with a 30 Hz game tick; pad mapping (I/II = hop/confirm).
+- **Build driver** `tools/build.py` (+ `Makefile`): `assets`, `host`, `pcfx`,
+  `disc`, `emu`, `all`, `clean`.
+- **Documentation**: README, ROADMAP, ARCHITECTURE, PICO8_COMPAT,
+  PORTING_NOTES, TOOLCHAIN (including the Windows LLVM build), CREDITS.
+
+### Verified
+- Host harness renders the title screen for sky variants 1..4
+  (`docs/images/v1_title_level1..4.png`).
+- The CD image built by `pcfx-cdlink-large` + `finish_cd.py` boots in
+  `pcfx-headless` (HLE BIOS, no real BIOS needed) and displays the title
+  screen; frames 1800 and 1830 differ only in the animated logo area
+  (`docs/images/v1_pcfx_emulator.png`).
+
+### Not yet
+- Gameplay (starts in v2), audio (v5), high-score table / name entry /
+  attract mode (v4). Buttons do nothing in v1 by design.
+- Not tested on a retail PC-FX or with a real BIOS dump.

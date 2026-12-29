@@ -1,0 +1,159 @@
+{
+  "source": {
+    "path": "assets/source/bee.day.v16.p8",
+    "bytes": 87553,
+    "sha256": "641717ebc59bdcb28a380ace98479cc27078f837bd8fbb947d77d62edcd4a4dc",
+    "version_line": "version 43"
+  },
+  "sections": {
+    "lua": 1524,
+    "gfx": 128,
+    "label": 128,
+    "gff": 2,
+    "map": 32,
+    "sfx": 44,
+    "music": 6
+  },
+  "gfx": {
+    "width": 128,
+    "height": 128,
+    "bytes": 8192
+  },
+  "gff": {
+    "bytes": 256
+  },
+  "maps": {
+    "bytes_per_level": 2048,
+    "reload_sources": [
+      "0x2000",
+      "0x2800",
+      "0x1000",
+      "0x1800"
+    ],
+    "tiles": [
+      {
+        "tile": 0,
+        "flags": 0
+      },
+      {
+        "tile": 2,
+        "flags": 1
+      },
+      {
+        "tile": 3,
+        "flags": 0
+      },
+      {
+        "tile": 5,
+        "flags": 2
+      },
+      {
+        "tile": 6,
+        "flags": 4
+      },
+      {
+        "tile": 7,
+        "flags": 0
+      },
+      {
+        "tile": 8,
+        "flags": 0
+      },
+      {
+        "tile": 9,
+        "flags": 0
+      },
+      {
+        "tile": 10,
+        "flags": 0
+      },
+      {
+        "tile": 11,
+        "flags": 0
+      },
+      {
+        "tile": 12,
+        "flags": 0
+      },
+      {
+        "tile": 13,
+        "flags": 0
+      },
+      {
+        "tile": 26,
+        "flags": 0
+      },
+      {
+        "tile": 27,
+        "flags": 0
+      },
+      {
+        "tile": 30,
+        "flags": 4
+      },
+      {
+        "tile": 31,
+        "flags": 0
+      },
+      {
+        "tile": 35,
+        "flags": 0
+      },
+      {
+        "tile": 36,
+        "flags": 168
+      },
+      {
+        "tile": 38,
+        "flags": 136
+      },
+      {
+        "tile": 40,
+        "flags": 200
+      },
+      {
+        "tile": 42,
+        "flags": 168
+      },
+      {
+        "tile": 44,
+        "flags": 136
+      },
+      {
+        "tile": 46,
+        "flags": 232
+      },
+      {
+        "tile": 52,
+        "flags": 168
+      },
+      {
+        "tile": 54,
+        "flags": 136
+      },
+      {
+        "tile": 56,
+        "flags": 104
+      },
+      {
+        "tile": 58,
+        "flags": 168
+      },
+      {
+        "tile": 60,
+        "flags": 232
+      },
+      {
+        "tile": 62,
+        "flags": 104
+      }
+    ]
+  },
+  "sfx_count": 42,
+  "music_count": 6,
+  "attract_tapes": [
+    1073,
+    1056
+  ],
+  "preview": "assets/generated/spritesheet_preview.png"
+}
