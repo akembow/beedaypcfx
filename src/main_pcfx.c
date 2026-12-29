@@ -29,10 +29,17 @@
 
 #define SRC_W 128u
 #define SRC_H 128u
-#define WORDS_PER_ROW (SRC_W / 2u)              /* 64 words per source row  */
-#define PAGE_WORDS (WORDS_PER_ROW * SRC_H)      /* 8192 words per page      */
-#define PAGE0_BASE 0u                           /* KRAM bank A              */
-#define PAGE1_BASE PAGE_WORDS                   /* still bank A (8 slots)   */
+/* BG0 in 16-colour (4bpp) mode: 4 pixels per 16-bit KRAM word, leftmost
+ * pixel in the most-significant nibble. 32 words/row, 4096 words/page. */
+#define WORDS_PER_ROW (SRC_W / 4u)
+#define PAGE_WORDS (WORDS_PER_ROW * SRC_H)
+/* The two pages live in different KRAM banks (A: 0x00000..0x1FFFF, B:
+ * 0x20000..0x3FFFF). The rotation microprogram's slots 0..7 fetch from bank
+ * A and slots 8..15 from bank B, so the shown page's bank is selected by
+ * which half holds KING_CODE_ROTATE. Uploads write the *other* bank, which
+ * has its own DRAM bus: no contention with the display fetches. */
+#define PAGE0_BASE 0x00000u                     /* KRAM bank A              */
+#define PAGE1_BASE 0x20000u                     /* KRAM bank B              */
 
 /* --------------------------------------------------------- KRAM helpers --- */
 /* KRAM is not memory mapped: latch register 0x0d (KRAM_AWR) with the word
@@ -66,7 +73,7 @@ static void king_reg16(u16 reg, u16 value)
         : : [reg] "r" (reg), [value] "r" (value));
 }
 
-/* Upload the whole 128x128 screen to a KRAM page as 8bpp pixels. */
+/* Upload the whole 128x128 screen to a KRAM page as 4bpp pixels. */
 static void upload_screen(u32 base)
 {
     unsigned y, x;
@@ -74,8 +81,14 @@ static void upload_screen(u32 base)
         const uint8_t *row = &p8_screen[y * SRC_W];
         kram_set_write_inline(base + y * WORDS_PER_ROW, 1);
         kram_begin_burst();
-        for (x = 0; x < WORDS_PER_ROW; x++)
-            kram_write_latched((u16)(((u16)row[x * 2] << 8) | row[x * 2 + 1]));
+        for (x = 0; x < WORDS_PER_ROW; x++) {
+            typedef uint32_t u32_alias __attribute__((may_alias));
+            uint32_t w = *(const u32_alias *)&row[x * 4];   /* p8_screen is 4-aligned */
+            kram_write_latched((u16)(((w & 0xFu) << 12)
+                                     | (((w >> 8) & 0xFu) << 8)
+                                     | (((w >> 16) & 0xFu) << 4)
+                                     | ((w >> 24) & 0xFu)));
+        }
     }
 }
 
@@ -157,8 +170,19 @@ uint32_t p8_time_ms(void)
     return 0;       /* no wall clock needed; game time is frame-based */
 }
 
+/* Show a KRAM page: point BG0 at it and put the ROTATE slots of the BG0
+ * microprogram in that page's bank (slot j reads bank A for j < 8, bank B
+ * for j >= 8). Called in vertical blanking. */
 static void flip_to(u32 base)
 {
+    u16 mp[16];
+    unsigned i;
+    int bank_b = base >= 0x20000u;
+    for (i = 0; i < 16; i++)
+        mp[i] = ((bank_b ? i >= 8u : i < 8u) ? KING_CODE_ROTATE : KING_CODE_NOP);
+    king_disable_microprogram();
+    king_write_microprogram(mp, 0, 16);
+    king_enable_microprogram();
     king_set_bat_cg_addr(KING_BG0, 0, base >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, base >> 10);
 }
@@ -177,7 +201,7 @@ int main(void)
     tetsu_init();
 
     king_set_kram_pages(0, 0, 0, 0);        /* scsi, bg, rainbow, adpcm */
-    king_set_bg_mode(KING_BGMODE_256_PAL, 0, 0, 0);
+    king_set_bg_mode(KING_BGMODE_16_PAL, 0, 0, 0);
     king_set_bg_size(KING_BG0, KING_BGSIZE_128, KING_BGSIZE_128,
                      KING_BGSIZE_128, KING_BGSIZE_128);
     king_set_bat_cg_addr(KING_BG0, 0, PAGE0_BASE >> 10);

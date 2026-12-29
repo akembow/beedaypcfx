@@ -1,12 +1,20 @@
-/* main_host.c - run the ported game logic on the development machine.
+/* main_host.c - run the ported game on the development machine.
  *
- * The same p8.c / game.c that the PC-FX build uses runs here; the host only
- * supplies a clock stub, scripted buttons, and a PPM frame dump. This is how
- * every version is verified without a PC-FX BIOS or emulator:
+ * The same p8.c / game.c / game_draw.c that the PC-FX build uses run here;
+ * the host supplies a clock stub, scripted buttons, an optional CSV state
+ * trace and PPM frame dumps. This is how every version is verified without a
+ * PC-FX BIOS or emulator:
  *
- *   bee_host --level 1 --frames 45 --out frame45.ppm
+ *   bee_host --level 1 --frames 45 --out title.ppm
+ *   bee_host --frames 400 --script "5:20,6:02,40:22,55:02" \
+ *            --trace --shots 5,40,55 --out play.ppm
  *
- * PPM (P6) is written at 1x or --scale S; tools/ppm_to_png.py converts it.
+ * --script  comma list of FRAME:MASK (hex) button states; a state persists
+ *           until the next entry. Mask bits: 1 left, 2 right, 4 up, 8 down,
+ *           16 O (z), 32 X (x).
+ * --press-at F --buttons M : hold MASK from frame F on (simple hold).
+ * --trace   print one CSV line per frame with the GameDebug state.
+ * --shots a,b,c : dump PPMs at those frame numbers (out_NNN.ppm).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,10 +30,7 @@ static const uint32_t palette[16] = {
     0x29ADFF, 0x83769C, 0xFF77A8, 0xFFCCAA,
 };
 
-uint32_t p8_time_ms(void)
-{
-    return 0;
-}
+uint32_t p8_time_ms(void) { return 0; }
 
 static void write_ppm(const char *path, int scale)
 {
@@ -44,8 +49,7 @@ static void write_ppm(const char *path, int scale)
                 rgb[0] = (unsigned char)(c >> 16);
                 rgb[1] = (unsigned char)(c >> 8);
                 rgb[2] = (unsigned char)c;
-                for (sx = 0; sx < scale; sx++)
-                    fwrite(rgb, 1, 3, f);
+                for (sx = 0; sx < scale; sx++) fwrite(rgb, 1, 3, f);
             }
         }
     }
@@ -53,19 +57,27 @@ static void write_ppm(const char *path, int scale)
     printf("wrote %s\n", path);
 }
 
+static void print_trace(int frame)
+{
+    GameDebug d;
+    game_debug(&d);
+    printf("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+           frame, d.mode, d.lvl, d.px, d.py, d.grounded, d.stun, d.nectar,
+           d.nfollowers, d.carried, d.nfresh, d.nspent, d.nready, d.banked,
+           d.nectars_done, d.score, d.score_hi, d.exit_open, d.level_complete,
+           d.game_over, d.tally_shown, d.tally_total, d.time_s, d.card);
+}
+
+#define MAX_SCRIPT 128
+
 int main(int argc, char **argv)
 {
-    int level = 0;
-    int frames = 0;
-    int scale = 4;
-    uint32_t seed = 0x0bee0001u;
-    uint32_t drive = 0;         /* button mask held after --press-at */
-    int press_at = -1;
+    int level = 0, frames = 0, scale = 4, press_at = -1, trace = 0;
+    uint32_t seed = 0x0bee0001u, drive = 0;
     const char *out = "frame.ppm";
-    int i;
-    int shot_i = 0;
-    int shots[16];
-    int nshots = 0;
+    int sframe[MAX_SCRIPT], i;
+    uint32_t smask[MAX_SCRIPT];
+    int nscript = 0, shot_i = 0, nshots = 0, shots[32];
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--level") && i + 1 < argc) level = atoi(argv[++i]);
@@ -75,16 +87,29 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(argv[i], "--press-at") && i + 1 < argc) press_at = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--buttons") && i + 1 < argc) drive = (uint32_t)strtoul(argv[++i], 0, 0);
-        else if (!strcmp(argv[i], "--shots") && i + 1 < argc) {
-            char *p = argv[++i];
-            while (*p && nshots < 16) {
+        else if (!strcmp(argv[i], "--trace")) trace = 1;
+        else if (!strcmp(argv[i], "--script") && i + 1 < argc) {
+            const char *p = argv[++i];
+            while (*p) {
+                int f;
+                uint32_t m;
+                if (sscanf(p, "%d:%x", &f, &m) == 2) {
+                    if (nscript < MAX_SCRIPT) { sframe[nscript] = f; smask[nscript] = m; nscript++; }
+                }
+                while (*p && *p != ',') p++;
+                if (*p == ',') p++;
+            }
+        } else if (!strcmp(argv[i], "--shots") && i + 1 < argc) {
+            const char *p = argv[++i];
+            while (*p && nshots < 32) {
                 shots[nshots++] = atoi(p);
                 while (*p && *p != ',') p++;
                 if (*p == ',') p++;
             }
         } else {
             fprintf(stderr, "usage: %s [--level 0..4] [--frames N] [--seed N] [--scale S]\n"
-                            "          [--shots n1,n2,...] [--press-at F --buttons MASK] --out file.ppm\n", argv[0]);
+                            "          [--script f:mask,...] [--press-at F --buttons MASK]\n"
+                            "          [--trace] [--shots n1,n2,...] --out file.ppm\n", argv[0]);
             return 2;
         }
     }
@@ -93,14 +118,26 @@ int main(int argc, char **argv)
     p8_srand(seed);
     game_init(level);
 
+    if (trace)
+        printf("frame,mode,lvl,px,py,grounded,stun,nectar,nfol,carried,nfresh,nspent,"
+               "nready,banked,nectars,score,score_hi,exit_open,level_done,game_over,"
+               "tally_shown,tally_total,time_s,card\n");
+
     for (i = 0; i <= frames; i++) {
-        if (press_at >= 0 && i >= press_at) game_set_buttons(drive);
+        uint32_t b = 0;
+        int j, set = 0;
+        for (j = 0; j < nscript; j++)
+            if (sframe[j] <= i) { b = smask[j]; set = 1; }
+        if (press_at >= 0 && i >= press_at) { b = drive; set = 1; }
+        if (set) game_set_buttons(b);
+
         if (i > 0) game_update();
         game_draw();
+
+        if (trace) print_trace(i);
         while (shot_i < nshots && shots[shot_i] == i) {
             char name[1024];
-            snprintf(name, sizeof(name), "%.*s_%03d.ppm",
-                     (int)(strlen(out) - 4), out, i);
+            snprintf(name, sizeof(name), "%.*s_%03d.ppm", (int)(strlen(out) - 4), out, i);
             write_ppm(name, scale);
             shot_i++;
         }

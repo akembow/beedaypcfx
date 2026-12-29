@@ -13,6 +13,7 @@ specification; each item says how it is handled here.
 | `abs/sgn/min/max/mid` | `p8_abs/p8_sgn/p8_min/p8_max/p8_mid` | `mid(a,b,c)` same as PICO-8 |
 | `sin(t)`, `cos(t)` | `p8_sin`, `p8_cos` | `t` in turns (1.0 = full circle), 256-entry table, result clamped to ±65534 |
 | `sqrt(x)` | `p8_sqrt` | 64-bit integer square root of `x << 16` |
+| `a / b` (fixed) | `fdiv_` in `game.c` | 64-bit intermediate, truncating (used for `hop_grace / hop_grace_max`) |
 | `x % y` | `fmod_floor` in `game.c` | Lua `%` is floored, not C `%` |
 | `rnd(n)` | `p8_rnd(n)` | own xorshift32; **not** PICO-8's PRNG |
 | `rnd()` (no arg) | not needed yet | add in v4 with `rndi` if the cart needs it |
@@ -79,8 +80,21 @@ All coordinates are 16.16 and floored, as in PICO-8.
 | `line(x0,y0,x1,y1,c)` | integer Bresenham on floored endpoints | may differ by a pixel on steep/shallow diagonals |
 | `spr(n,x,y,w,h,fx,fy)` | `w`×`h` sprites from `n` (sheet row stride 16 sprites), top-left at floor(x,y), colour 0 transparent, optional x/y flip | `palt()` not implemented (colour 0 is always transparent) |
 | `sspr(sx,sy,sw,sh,dx,dy,dw,dh,fx,fy)` | nearest-neighbour stretch, destination top-left floored, `dw`,`dh` floored, colour 0 transparent | good enough for the 8x8→32x32 title art |
-| `map(...)` | **not yet** | v2 (map data is already extracted) |
+| `map(celx,cely,sx,sy,celw,celh)` | `p8_draw_map` | draws `celw` x `celh` map cells; tile value = sprite index; colour 0 transparent, current draw palette applied per pixel; a tile is one `blit_tile` (fast path when fully on screen). Only the 6-argument form is needed. |
 | `tline` | not needed | — |
+
+Notes on v2 usage:
+
+- The sky's two-colour `fillp` bands go through a word-periodic fast path in
+  `p8_rectfill` (same rule as `plot()`; see the table above). Single-colour
+  pattern fills still use `plot()`.
+- `p8_rectfill`/`p8_circfill` use word/span fills when no fill pattern is
+  active; the result is pixel-identical to the `plot()` loop.
+- `p8_draw_map` iterates columns and skips columns wholly off-screen, so the
+  wrapped second copy (`sx = -cam_x + 1024`) costs almost nothing when not
+  visible.
+- `circfill` uses integer radius `flr(r)` and `hw = floor(sqrt(r^2 - dy^2))`
+  per row (same rasterisation as v1, now with a table for r^2 <= 4095).
 
 ## Text (`print`)
 
@@ -112,15 +126,39 @@ All coordinates are 16.16 and floored, as in PICO-8.
   flower tiles encodes the pollen colour used by `pal(10, fget(f.col)\16)`.
 - `p8_levels[4][2048]`: level order 1..4 as loaded by
   `reload(0x2000, s[20], 0x800)` (sources 0x2000, 0x2800, 0x1000, 0x1800).
-- `p8_map[2048]` is the live map; `p8_mget/p8_mset` use 128x16 tiles.
+- `p8_map[4096]` is the live map RAM, 128x32 tiles like PICO-8's
+  `0x2000-0x2FFF`. `p8_init` fills it with the cartridge's map (rows 0..15 =
+  `p8_levels[0]`, rows 16..31 = `p8_levels[1]`); `p8_reload(0x2000, src,
+  0x800)` overwrites rows 0..15 only, so rows 16..31 keep that original
+  second half — exactly what PICO-8's `mget` sees for `ty >= 16` (e.g. a
+  `solid_at` probe just below the screen reads level 2's row). `p8_mget`/
+  `p8_mset` cover 0..127 x 0..31 and return 0 / ignore outside.
   `p8_reload(dst, src, len)` mirrors `reload()` against a virtual cartridge
   image (sheet 0x0000..0x1FFF + original map 0x2000..0x2FFF).
+
+## Table iteration (`all`) and deletion
+
+The cart deletes elements from `followers` while iterating it with `all()`
+(`bump_flower`, `collect_loose_pollen`, `update_followers`, `deliver_pollen`,
+`update_butterflies`, `bump_flower`'s `del(followers, fl)`). This port assumes
+PICO-8's "safe delete" semantics: deleting the current element shifts the
+next element into its slot and the iteration continues with that element (no
+skip). In C this is written as index loops that do not advance after a
+delete. If PICO-8 turns out to skip, the visible difference is only how many
+carried pollen grains transfer per flower touch in `bump_flower`.
 
 ## Controls
 
 `btn(i)` bits used by the cart: 0 left, 1 right, 2 up, 3 down, 4 O (z), 5 X
-(x). `game_set_buttons(mask)` carries them; `zx()` (btn 4/5 or keyboard
-`stat(34)`) becomes btn 4/5 only — the keyboard path is dropped.
+(x). `game_set_buttons(mask)` forwards to `p8_set_buttons()`; `p8_btn(i)`
+reads bit `i`, `p8_btn(-1)` is `btn()` (any button). `zx()` is btn 4 or 5
+(the keyboard `stat(34)` path is dropped). PC-FX pad mapping: d-pad, I/III/V
+→ O (btn 4), II/IV/VI → X (btn 5). In `pcfx-headless --commands` files the
+PC-FX pad names are A/B/C/X/Y/Z, so button `B` (=II) confirms and hops.
+
+`adv_lock` starts true at power-on and on returning to the title, so a title
+confirm needs a released frame first (release then press), exactly like the
+cart's `advance()`.
 
 ## Things the cart uses that are intentionally not implemented
 

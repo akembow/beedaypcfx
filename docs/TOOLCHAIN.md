@@ -293,6 +293,34 @@ python tools\ppm_to_png.py build\v1\title_l3.ppm docs\images\v1_title_level3.png
 
 ---
 
+### 7c. Measuring the game rate in the emulator (used for v2)
+
+`pcfx-headless` has a profiler build (`PROFILE=1`) and a RAM dump:
+
+```sh
+# in MSYS2 bash, same PATH as 7.
+cd vendor/pcfxemu
+make -f Makefile.headless CHD=NO PROFILE=1 \
+  PRGNAME=/c/temp/opencode/pcfx/_dl/win-toolchain/bin/pcfx-headless-prof.exe -j16
+```
+
+The profiler prints instruction/cycle totals, opcode mix, icache misses,
+DRAM page penalties and 32-byte PC hotspots at exit (map bucket addresses to
+functions with `llvm-nm -n build/pcfx/game.elf`).
+
+For a direct game-rate check, dump console RAM at two frame counts and read
+`time_fx` (address from `llvm-nm build/pcfx/game.elf`):
+
+```
+pcfx-headless --pcfx --frames 2600 --commands tools/emu/v2_play.txt --dump ram ram.bin build/pcfx/beedaypcfx.cue
+```
+
+`time_fx` is 16.16 seconds of game time; a 30 Hz game advances 1.000 s per
+60 emulator fields. (v2: 11.669 s at 2600 → 25.005 s at 3400 = 13.34 s per
+13.33 s emulated → 30.0 ticks/s; the first v2 build managed only 15.0.)
+If work per tick exceeds one 60 Hz field the loop silently drops to 20 Hz
+(period 3 fields) before reaching 15 Hz (period 4).
+
 ## BIOS and the emulator
 
 - `pcfx-headless` accepts `--bios-dir DIR_OR_FILE` (a real PC-FX BIOS dump, e.g.

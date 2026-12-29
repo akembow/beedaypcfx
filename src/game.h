@@ -1,7 +1,8 @@
 /* game.h - BEE DAY (PC-FX port) public interface.
  *
- * v1: title screen only. The sky/hills/clouds/logo code is a literal port of
- * the matching functions in bee.day.v16.p8 (see docs/versions/v1.md).
+ * v2: title screen + core play loop (map, bee, flowers, pollen followers,
+ * hive, exit, results, HUD). Logic lives in game.c, drawing in game_draw.c;
+ * see docs/versions/v2.md.
  */
 #ifndef GAME_H
 #define GAME_H
@@ -31,8 +32,22 @@ void game_update(void);   /* one PICO-8 tick (1/30 s) */
 void game_draw(void);
 
 /* Debug / harness visibility. */
-extern int game_lvl;      /* current sky variant 1..4 */
-extern int game_mode;     /* 0 = title (only mode in v1) */
+extern int game_lvl;      /* current sky variant / level 1..4 */
+extern int game_mode;     /* 0 = title, 1 = play */
+
+typedef struct {
+    int mode, lvl;
+    int px, py;            /* bee position, whole pixels */
+    int grounded, stun, nectar;
+    int nfollowers, carried, nfresh, nspent, nready;
+    int banked, nectars_done, score, score_hi;
+    int exit_open, level_complete, game_over;
+    int tally_shown, tally_total;
+    int time_s;            /* flr(time) */
+    int card;
+} GameDebug;
+
+void game_debug(GameDebug *d);
 
 #ifdef __cplusplus
 }

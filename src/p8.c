@@ -7,13 +7,25 @@
 
 #include "p8_sin_table.inc"
 
-uint8_t p8_screen[P8_SCREEN_W * P8_SCREEN_H];
-uint8_t p8_map[P8_LEVEL_BYTES];
+/* 4-byte aligned so fill_span / upload_screen can use 32-bit word accesses. */
+typedef uint32_t u32_alias __attribute__((may_alias));
+uint8_t p8_screen[P8_SCREEN_W * P8_SCREEN_H] __attribute__((aligned(4)));
+uint8_t p8_map[P8_MAP_W * P8_MAP_H];
 
 static uint8_t draw_pal[16];
 static uint16_t fill_pat;
 static uint8_t fill_on;
 static uint32_t rng_state = 0x9e3779b9u;
+static uint32_t buttons;
+
+/* Expanded 128x128 sprite sheet (one byte per pixel) and a small integer
+ * square-root table for circle fills (radii up to 62 in this game).
+ * Both are rebuilt in p8_init(): the sheet avoids nibble unpacking on every
+ * sprite pixel and the table removes the 64-bit sqrt loop from circfill,
+ * which together dominate the V810 frame time. */
+static uint8_t s_px[P8_SCREEN_W * P8_SCREEN_H];
+#define SQRT_TAB_N 4096
+static uint8_t s_sqrt[SQRT_TAB_N];
 
 /* ------------------------------------------------------------- helpers --- */
 
@@ -68,12 +80,87 @@ static inline void plot_raw(int x, int y, int col)
     p8_screen[(y << 7) + x] = map_colour(col);
 }
 
+/* Solid horizontal run [x0, x1] on row y, word stores for the aligned body. */
+static void fill_span(int y, int x0, int x1, uint8_t c)
+{
+    uint8_t *row = &p8_screen[y << 7];
+    int n;
+    if (x0 < 0) x0 = 0;
+    if (x1 > P8_SCREEN_W - 1) x1 = P8_SCREEN_W - 1;
+    if (x0 > x1) return;
+    n = x1 - x0 + 1;
+    while (n && (x0 & 3)) { row[x0++] = c; n--; }
+    if (n >= 4) {
+        uint32_t w = (uint32_t)c * 0x01010101u;
+        u32_alias *wp = (u32_alias *)&row[x0];
+        while (n >= 4) { *wp++ = w; n -= 4; }
+        x0 = (int)((uint8_t *)wp - row);
+    }
+    while (n--) row[x0++] = c;
+}
+
+/* Blit one 8x8 sprite (colour 0 transparent, draw palette applied). */
+static void blit_tile(int n, int dx0, int dy0)
+{
+    int base_x = (n & 15) * 8;
+    int base_y = (n >> 4) * 8;
+    int y;
+    if (dx0 <= -8 || dx0 >= P8_SCREEN_W) return;
+    if (dy0 <= -8 || dy0 >= P8_SCREEN_H) return;
+    if (dx0 >= 0 && dx0 <= P8_SCREEN_W - 8 && dy0 >= 0 && dy0 <= P8_SCREEN_H - 8) {
+        for (y = 0; y < 8; y++) {
+            const uint8_t *src = &s_px[((base_y + y) << 7) + base_x];
+            uint8_t *dst = &p8_screen[((dy0 + y) << 7) + dx0];
+            int x;
+            for (x = 0; x < 8; x++) {
+                uint8_t c = src[x];
+                if (c) dst[x] = draw_pal[c];
+            }
+        }
+        return;
+    }
+    for (y = 0; y < 8; y++) {
+        int dy = dy0 + y;
+        const uint8_t *src;
+        uint8_t *dst;
+        int x;
+        if ((unsigned)dy >= P8_SCREEN_H) continue;
+        src = &s_px[((base_y + y) << 7) + base_x];
+        dst = &p8_screen[dy << 7];
+        for (x = 0; x < 8; x++) {
+            int sx = dx0 + x;
+            uint8_t c;
+            if ((unsigned)sx >= P8_SCREEN_W) continue;
+            c = src[x];
+            if (c) dst[sx] = draw_pal[c];
+        }
+    }
+}
+
 /* ---------------------------------------------------------- lifecycle ---- */
 
 void p8_init(void)
 {
     memset(p8_screen, 0, sizeof(p8_screen));
-    memset(p8_map, 0, sizeof(p8_map));
+    /* PICO-8 powers up with the cartridge map in 0x2000-0x2FFF: rows 0..15
+     * hold the first map half, rows 16..31 the second. Level loads reload
+     * only the first half; rows 16..31 stay as loaded here (see
+     * docs/PICO8_COMPAT.md, "map RAM"). */
+    memcpy(p8_map, p8_levels[0], P8_LEVEL_BYTES);
+    memcpy(p8_map + P8_LEVEL_BYTES, p8_levels[1], P8_LEVEL_BYTES);
+    buttons = 0;
+    {
+        int i, r = 0;
+        for (i = 0; i < SQRT_TAB_N; i++) {
+            while ((r + 1) * (r + 1) <= i) r++;
+            s_sqrt[i] = (uint8_t)r;
+        }
+        for (i = 0; i < P8_GFX_H; i++) {
+            int x;
+            for (x = 0; x < P8_GFX_W; x++)
+                s_px[i * P8_GFX_W + x] = p8_gfx_pixel(x, i);
+        }
+    }
     p8_pal_reset();
     fill_on = 0;
     fill_pat = 0;
@@ -121,6 +208,30 @@ void p8_rectfill(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col)
     if (iy0 < 0) iy0 = 0;
     if (ix1 >= P8_SCREEN_W) ix1 = P8_SCREEN_W - 1;
     if (iy1 >= P8_SCREEN_H) iy1 = P8_SCREEN_H - 1;
+    if (!fill_on) {
+        uint8_t c = map_colour(col & 15);
+        for (y = iy0; y <= iy1; y++) fill_span(y, ix0, ix1, c);
+        return;
+    }
+    if ((col & 0xF0) && (ix0 & 3) == 0) {
+        /* Two-colour fill pattern: every row is periodic with period 4 px
+         * (one 32-bit word), the pattern row selected by y & 3. */
+        int hi = (col >> 4) & 15, lo = col & 15;
+        for (y = iy0; y <= iy1; y++) {
+            unsigned pr = (fill_pat >> (12 - 4 * (y & 3))) & 15u;
+            uint8_t c0 = map_colour((pr & 8u) ? hi : lo);
+            uint8_t c1 = map_colour((pr & 4u) ? hi : lo);
+            uint8_t c2 = map_colour((pr & 2u) ? hi : lo);
+            uint8_t c3 = map_colour((pr & 1u) ? hi : lo);
+            uint32_t word = (uint32_t)c0 | ((uint32_t)c1 << 8)
+                            | ((uint32_t)c2 << 16) | ((uint32_t)c3 << 24);
+            uint8_t *row = &p8_screen[y << 7];
+            x = ix0;
+            while (x + 3 <= ix1) { *(u32_alias *)&row[x] = word; x += 4; }
+            while (x <= ix1) { plot(x, y, col); x++; }
+        }
+        return;
+    }
     for (y = iy0; y <= iy1; y++)
         for (x = ix0; x <= ix1; x++)
             plot(x, y, col);
@@ -141,15 +252,27 @@ void p8_circfill(p8fix x, p8fix y, p8fix r, int col)
 {
     int cx = p8_flr(x), cy = p8_flr(y);
     int ri = p8_flr(r);
-    int dy, dx;
+    int dy, dy0, dy1;
     if (ri < 0) return;
-    for (dy = -ri; dy <= ri; dy++) {
-        int yy = cy + dy;
+    dy0 = -ri;
+    dy1 = ri;
+    if (cy + dy0 < 0) dy0 = -cy;
+    if (cy + dy1 >= P8_SCREEN_H) dy1 = P8_SCREEN_H - 1 - cy;
+    if (!fill_on) {
+        uint8_t c = map_colour(col & 15);
+        for (dy = dy0; dy <= dy1; dy++) {
+            int rem = ri * ri - dy * dy;
+            int hw = rem > 0 ? (rem < SQRT_TAB_N ? s_sqrt[rem] : isqrt64((uint64_t)rem)) : 0;
+            fill_span(cy + dy, cx - hw, cx + hw, c);
+        }
+        return;
+    }
+    for (dy = dy0; dy <= dy1; dy++) {
         int rem = ri * ri - dy * dy;
-        int hw = rem > 0 ? isqrt64((uint64_t)rem) : 0;
-        if ((unsigned)yy >= P8_SCREEN_H) continue;
+        int hw = rem > 0 ? (rem < SQRT_TAB_N ? s_sqrt[rem] : isqrt64((uint64_t)rem)) : 0;
+        int dx;
         for (dx = -hw; dx <= hw; dx++)
-            plot(cx + dx, yy, col);
+            plot(cx + dx, cy + dy, col);
     }
 }
 
@@ -214,6 +337,10 @@ void p8_spr(int n, p8fix x, p8fix y, int w, int h, int flip_x, int flip_y)
     int px, py;
     if (w < 1) w = 1;
     if (h < 1) h = 1;
+    if (w == 1 && h == 1 && !flip_x && !flip_y) {
+        blit_tile(n & 255, dx0, dy0);
+        return;
+    }
     for (py = 0; py < ph; py++) {
         int sy = base_y + (flip_y ? (ph - 1 - py) : py);
         for (px = 0; px < pw; px++) {
@@ -339,14 +466,40 @@ void p8_reload(uint16_t dst_addr, uint16_t src_addr, int len)
 
 int p8_mget(int tx, int ty)
 {
-    if ((unsigned)tx >= P8_LEVEL_W || (unsigned)ty >= P8_LEVEL_H) return 0;
-    return p8_map[ty * P8_LEVEL_W + tx];
+    if ((unsigned)tx >= P8_MAP_W || (unsigned)ty >= P8_MAP_H) return 0;
+    return p8_map[ty * P8_MAP_W + tx];
 }
 
 void p8_mset(int tx, int ty, int tile)
 {
-    if ((unsigned)tx >= P8_LEVEL_W || (unsigned)ty >= P8_LEVEL_H) return;
-    p8_map[ty * P8_LEVEL_W + tx] = (uint8_t)tile;
+    if ((unsigned)tx >= P8_MAP_W || (unsigned)ty >= P8_MAP_H) return;
+    p8_map[ty * P8_MAP_W + tx] = (uint8_t)tile;
+}
+
+void p8_set_buttons(uint32_t mask)
+{
+    buttons = mask;
+}
+
+int p8_btn(int i)
+{
+    if (i < 0) return buttons != 0;
+    return (int)((buttons >> (unsigned)i) & 1u);
+}
+
+void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh)
+{
+    int cx, cy;
+    int sx0 = p8_flr(sx), sy0 = p8_flr(sy);
+    for (cx = 0; cx < celw; cx++) {
+        int x = sx0 + cx * 8;
+        if (x <= -8 || x >= P8_SCREEN_W) continue;
+        for (cy = 0; cy < celh; cy++) {
+            int tile = p8_mget(celx + cx, cely + cy);
+            if (tile)
+                blit_tile(tile, x, sy0 + cy * 8);
+        }
+    }
 }
 
 int p8_fget(int sprite, int flag)

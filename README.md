@@ -10,20 +10,27 @@ in `src/`, built for the PC-FX by a V810 LLVM toolchain, and verified without
 hardware by (a) running the same C game code on a host harness and (b) booting the
 built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
-| v1 on the host harness (all four title skies) | v1 on the PC-FX emulator |
-|---|---|
-| ![dawn](docs/images/v1_title_level1.png) ![night](docs/images/v1_title_level4.png) | ![pcfx](docs/images/v1_pcfx_emulator.png) |
+| v2 host harness: pollen chain | v2 host harness: delivered 6 pollen | v2 on the PC-FX emulator |
+|---|---|---|
+| ![followers](docs/images/v2_host_followers.png) | ![delivered](docs/images/v2_host_delivered.png) | ![pcfx](docs/images/v2_pcfx_emulator.png) |
 
-## Status: v1 — Foundation & title screen
+(v1 title-screen captures are still in `docs/images/v1_*.png`.)
 
-**v1 is complete and verified.** It boots on the PC-FX (emulator, HLE BIOS) to the
-real title screen: sky, dithered horizon bands, hills, clouds, stars, animated bee
-logo, wide/tall "bee day" title text and the blinking prompt — all driven by the
-assets and constants extracted from the cartridge. See
-[docs/versions/v1.md](docs/versions/v1.md) for the full scope and evidence.
+## Status: v2 — Core play loop
 
-Nothing from the play loop is ported yet. [docs/ROADMAP.md](docs/ROADMAP.md) lists
-v2–v6 (core play loop, critters, meta game, audio, PC-FX polish).
+**v2 is complete and verified.** Press confirm on the title and you play a full
+level loop: the 128x16 map loads and scrolls, the bee walks/hops/hovers/dives
+with tile collision, flowers burst into pollen, pollen follows in a chain, the
+hive wall pays out (10·2^n), the HUD tracks score/time/quota, and the opened
+exit completes the level, tallies the results and starts the next one. It runs
+at the intended 30 Hz in `pcfx-headless` (measured 30.0 ticks/s).
+See [docs/versions/v2.md](docs/versions/v2.md) for scope, deviations and
+evidence; [docs/versions/v1.md](docs/versions/v1.md) for the title screen and
+foundation work.
+
+Still to come ([docs/ROADMAP.md](docs/ROADMAP.md)): critters (v3), day summary /
+high scores / attract mode (v4), audio (v5), PC-FX polish and hardware
+validation (v6).
 
 ## Repository layout
 
@@ -38,11 +45,16 @@ docs/                   versioned documentation (see below)
 src/p8.h  p8.c          portable PICO-8 runtime subset (fixed-point, 128x128 screen)
 src/p8_font.h           3x5 font used for text
 src/p8_sin_table.inc    sine table
-src/game.h game.c       the ported game (v1: title screen + sky system)
-src/main_pcfx.c         PC-FX platform: KING video, vsync, pad, 30 Hz loop
-src/main_host.c         host harness: runs frames, dumps PPM
+src/game.h              public game API (init/update/draw/buttons/debug)
+src/game_internal.h     shared state between game.c and game_draw.c
+src/game.c              game logic (title, play loop, flowers, followers, hive, exit, results)
+src/game_draw.c         drawing (sky system, title, play field, HUD, overlays)
+src/main_pcfx.c         PC-FX platform: KING BG0 4bpp, KRAM bank A/B flip, pad, 30 Hz loop
+src/main_host.c         host harness: scripted buttons, CSV trace, PPM frames
+tests/test_flow.c       white-box host test of the stage/exit/results flow
 tools/p8_extract.py     .p8 -> C assets
-tools/build.py          build driver: assets | host | pcfx | disc | emu | all
+tools/build.py          build driver: assets | host | test | pcfx | disc | emu | all
+tools/emu/v2_play.txt   emulator input script used for the PC-FX verification
 Makefile                thin wrapper around tools/build.py
 ```
 
@@ -53,8 +65,17 @@ Prerequisites: Python 3, a host C compiler (Windows: MSYS2 `ucrt64` gcc; Linux:
 
 ```sh
 python tools/build.py host          # build the host harness
+python tools/build.py test          # white-box host test (35 checks)
 python tools/build.py pcfx          # build the V810 program + CD image
 python tools/build.py emu           # boot it in pcfx-headless, save PNG
+```
+
+Scripted emulator run used for v2 (starts play, flies, lands at 30 Hz):
+
+```sh
+build/pcfx/beedaypcfx.cue   # with tools/emu/v2_play.txt via pcfx-headless:
+pcfx-headless --pcfx --frames 2600 --commands tools/emu/v2_play.txt \
+    --screenshot out.png build/pcfx/beedaypcfx.cue
 ```
 
 On the build machine used for v1 the tools were found automatically under
@@ -77,6 +98,7 @@ python tools/ppm_to_png.py title.ppm title.png
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v6 and exit criteria |
+| [docs/versions/v2.md](docs/versions/v2.md) | v2: play loop scope, deviations, PC-FX performance work, evidence |
 | [docs/versions/v1.md](docs/versions/v1.md) | v1: what is in, what is not, how it was verified |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | data flow, PC-FX video chain, scaling, frame loop, memory |
 | [docs/PICO8_COMPAT.md](docs/PICO8_COMPAT.md) | exactly which PICO-8 behaviour is implemented and how |

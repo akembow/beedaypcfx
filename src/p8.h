@@ -81,12 +81,23 @@ void p8_print(const char *s, p8fix x, p8fix y, int col);
 /* Width in pixels of a string drawn by p8_print. */
 int p8_text_width(const char *s);
 
-/* Map access (levels live in assets/generated/p8_assets.c). */
-extern uint8_t p8_map[2048];
+/* Map access (levels live in assets/generated/p8_assets.c).
+ * Like PICO-8's 0x2000-0x2FFF map RAM, p8_map is 128x32 tiles: levels only
+ * reload rows 0..15, rows 16..31 keep the cartridge's original map data. */
+#define P8_MAP_W 128
+#define P8_MAP_H 32
+extern uint8_t p8_map[P8_MAP_W * P8_MAP_H];
 void p8_reload(uint16_t dst_addr, uint16_t src_addr, int len);
 int p8_mget(int tx, int ty);
 void p8_mset(int tx, int ty, int tile);
 int p8_fget(int sprite, int flag);
+/* PICO-8 map(): draw a cel_w x cel_h block of the map starting at cell
+ * (celx, cely) with its top-left corner at screen (sx, sy). */
+void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh);
+
+/* Buttons: PICO-8 btn(i) bits, see P8_BTN_* in game.h. */
+void p8_set_buttons(uint32_t mask);
+int p8_btn(int i);                      /* i < 0: any button (btn()) */
 
 /* Math / RNG -------------------------------------------------------------- */
 p8fix p8_sin(p8fix turns);              /* 1.0 turn = full circle */

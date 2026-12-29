@@ -118,6 +118,38 @@ blue 1) — a black → grey haze → blue → purple glow horizon. See
 5. `title_t % 1 > 0.25` blink timing uses the raw 16.16 fraction, which is
    exact; `time += 1/30` uses 2185 to match 30 ticks = 1.000 s.
 
+## v2 notes (play loop)
+
+- `src/game.c` = logic, `src/game_draw.c` = drawing, shared state declared in
+  `src/game_internal.h` (externs for `p`, flowers, followers, score, etc.).
+  Each ported function keeps its Lua name and a `// line N` comment.
+- `start_stage()` calls `p8_reload(0x2000, S(s,20), 0x800)`; the live map is
+  128x32 as on PICO-8 (rows 16..31 stay as the cart's second map half, level
+  2). `solid_at`/`mget` probes at `ty >= 16` therefore read level 2's row
+  data, exactly like the cartridge running on PICO-8.
+- Level 1 quick reference (tile flags: 0x02 ground, 0x05 loose pollen,
+  0x06/0x1e hive walls at the edges, 0x24/0x26/0x28 flower tiles):
+  12 flowers, 4 loose pollen tiles, the hive is the left/right wall
+  (deliver by touching x <= 6 or wrapping to the right wall), exit at
+  tile x = `exit_tx` (level 1: 97) standing on the ground row (y = 112).
+- `fget(f.col)` with no flag means the whole flags byte; the flower colour
+  for `pal(10, …)` is `p8_gff[col] >> 4` (high nibble of the tile's flags).
+- Remember Lua's argument evaluation order for RNG: `spawn_pollen_burst`
+  calls `rnd(0.6)` once for `dx` then once for `dy` per grain;
+  `update_followers` calls `rnd(0.1)` twice per floating follower.
+- Placeholders that v4 replaces: `next_stage()` after level 4 wraps to
+  level 1 of the next day (cart shows the day summary); `abandon()` returns
+  to the title (cart does high-score entry / attract mode).
+- `time_fx` is the cart's `time`; `title_t` its `title_t`. `card` counts
+  down once per tick; `draw_flowers` decrements `f.deny` once per draw call
+  and `draw_hive_life` decrements `hive_haul` once per draw call (as in the
+  cart, where draw runs once per tick).
+- PC-FX cost: the software redraw is the bottleneck. v2 made it fit one 60 Hz
+  field in the emulator (see docs/versions/v2.md "PC-FX performance work").
+  If v3/v4 drawing makes the tick exceed a field again, the loop silently
+  drops from 30 to 20 Hz (period 3 fields) — measure with the `time_fx` RAM
+  dump trick described there before/after adding drawing work.
+
 ## Things worth knowing before v2
 
 - The playfield is the full 128x16 map (no vertical scroll). The camera only

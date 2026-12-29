@@ -4,6 +4,7 @@
 Usage (run from anywhere, paths are relative to the repo root):
   python tools/build.py assets     # regenerate assets/generated from the .p8
   python tools/build.py host       # host harness -> build/host/bee_host(.exe)
+  python tools/build.py test       # white-box host test -> tests/test_flow.c
   python tools/build.py pcfx       # V810 program -> build/pcfx/game.elf (+ .bin)
   python tools/build.py disc       # + CD image -> build/pcfx/beedaypcfx.cue/.bin
   python tools/build.py emu        # boot the disc in pcfx-headless, save a PNG
@@ -51,7 +52,8 @@ V810_CFLAGS = [
     "-mllvm", "-disable-loop-idiom-memset",
     "-mllvm", "-disable-loop-idiom-memcpy",
 ]
-V810_SOURCES = ["main_pcfx.c", "game.c", "p8.c"]
+GAME_SOURCES = ["game.c", "game_draw.c", "p8.c"]
+V810_SOURCES = ["main_pcfx.c"] + GAME_SOURCES
 V810_GEN = ["assets/generated/p8_assets.c"]
 
 
@@ -179,10 +181,30 @@ def cmd_host():
         "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",
         "-I", str(SRC), "-I", str(GEN),
         "-o", str(out),
-        str(SRC / "main_host.c"), str(SRC / "game.c"), str(SRC / "p8.c"),
+        str(SRC / "main_host.c"),
+        *[str(SRC / s) for s in GAME_SOURCES],
         str(GEN / "p8_assets.c"),
     ], env=env)
     print(f"host harness: {out}")
+
+
+def cmd_test():
+    """Build and run the white-box host test (tests/test_flow.c)."""
+    out = BUILD / "host" / f"test_flow{EXE}"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not (GEN / "p8_assets.c").exists():
+        cmd_assets()
+    cc = find_host_cc()
+    env = {"PATH": str(Path(cc[0]).parent) + os.pathsep + os.environ.get("PATH", "")}
+    run(cc + [
+        "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",
+        "-I", str(SRC), "-I", str(GEN),
+        "-o", str(out),
+        str(ROOT / "tests" / "test_flow.c"),
+        *[str(SRC / s) for s in GAME_SOURCES],
+        str(GEN / "p8_assets.c"),
+    ], env=env)
+    run([str(out)], env=env)
 
 
 def pcfx_paths():
@@ -318,6 +340,8 @@ def main(argv):
         cmd_assets()
     elif cmd == "host":
         cmd_host()
+    elif cmd == "test":
+        cmd_test()
     elif cmd == "pcfx":
         cmd_pcfx(no_disc="--no-disc" in argv)
     elif cmd == "disc":

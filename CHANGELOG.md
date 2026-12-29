@@ -5,6 +5,49 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v2.0.0 — 2026-12-29 — Core play loop
+
+Playable level 1..4 loop: map, bee physics/collision, flowers, pollen economy,
+hive, exit, results, HUD. Details, evidence and performance notes:
+[docs/versions/v2.md](docs/versions/v2.md).
+
+### Added
+- **Game logic** (`src/game.c`): `new_run`/`apply_day`/`start_stage`/`next_stage`,
+  `is_grounded`/`each_corner`/`solid_at`/`move_x`/`move_y`,
+  `build_flowers`/`bump_flower`/`check_flower_bump`,
+  `spawn_pollen_burst`/`try_pickup`/`collect_loose_pollen`/`update_followers`,
+  `quota_progress`/`bankable_left`/`best_progress_left`/`check_unreachable`,
+  `deliver_pollen`/`try_hive`/`show_payout`, `check_exit`, `add_score`/`award_k`/
+  `fmt_score`, medals, `result_lines_build`, `advance`/`zx`, title → play,
+  results tally, game-over auto-return.
+- **Drawing** (`src/game_draw.c`): `draw_play` (wrapped map, flowers, hive life,
+  exit, followers with `pal(10, …)`, bee + wings, carried nectar, HUD, exit
+  arrow, payout popups, whoops / "level complete!" + tally), live parallax sky.
+- **PICO-8 runtime**: `p8_btn`/`p8_set_buttons`, `p8_draw_map`, 128x32 map RAM
+  (rows 16..31 keep the cart's second map half as on PICO-8).
+- **Tests/tooling**: `tests/test_flow.c` + `build.py test` (35 white-box
+  checks), host harness `--script`/`--trace`/`--shots`, `tools/emu/v2_play.txt`.
+- **Docs**: `docs/versions/v2.md`, updated ARCHITECTURE / PICO8_COMPAT /
+  PORTING_NOTES / ROADMAP / README.
+
+### Changed (PC-FX performance: 15 → 30 ticks/s in pcfx-headless)
+- BG0 switched to 16-colour 4bpp (4 px/word, 4096 words/page).
+- Double buffer across KRAM banks A/B (`0x00000` / `0x20000`), BG0
+  microprogram ROTATE slots moved to the shown page's bank at each flip.
+- Word-store `fill_span`, period-4 word fast path for two-colour `fillp`
+  fills, expanded sprite sheet in RAM + fully-visible `blit_tile` fast path,
+  sqrt table and row clamping in `circfill`, 32-bit packed upload.
+
+### Verified
+- Host: 35/35 checks; scripted session bumps a flower, collects pollen,
+  delivers 6 to the hive (score 630, banked 6) and wraps.
+- Emulator: scripted pad input starts play, flies, lands; 30.0 ticks/s
+  measured via `time_fx` RAM dumps; screenshots in `docs/images/v2_*.png`.
+
+### Not yet
+- Critters (v3), day summary / high scores / attract mode (v4), audio (v5),
+  real-hardware validation.
+
 ## v1.0.0 — 2026-12-29 — Foundation & title screen
 
 First version that boots on the PC-FX and shows the game's title screen.

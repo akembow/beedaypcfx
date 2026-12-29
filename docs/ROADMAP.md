@@ -8,7 +8,7 @@ host harness and the PC-FX emulator both agree on what should be on screen.
 | Version | Theme | Status |
 |---|---|---|
 | v1 | Foundation & title screen | **done** (2026-12-29) — [docs/versions/v1.md](versions/v1.md) |
-| v2 | Core play loop | planned |
+| v2 | Core play loop | **done** (2026-12-29) — [docs/versions/v2.md](versions/v2.md) |
 | v3 | Critters and rules | planned |
 | v4 | Meta game: days, medals, scores, attract mode | planned |
 | v5 | Audio | planned |
@@ -25,10 +25,13 @@ documentation, toolchain setup.
 Deliberately excluded and deferred: every gameplay system, high-score table
 (`hs_show` branch of `draw_title`), attract-mode tapes, cartdata, audio.
 
-## v2 — Core play loop
+## v2 — Core play loop (done)
 
 Goal: a playable stage with the map, the bee and the pollen economy, no
-critters yet.
+critters yet. Delivered; see [docs/versions/v2.md](versions/v2.md) for the
+final scope, deviations (post-level-4 wrap and `abandon()` are placeholders
+for v4) and the PC-FX performance work (now 30 ticks/s in the emulator).
+Original scope notes kept below for reference.
 
 - `new_run`, `apply_day`, `start_stage`, `next_stage` skeleton; `mode =
   "play"`; title → play on confirm.
