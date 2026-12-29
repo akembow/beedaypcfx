@@ -8,6 +8,8 @@
 
 #include "game_internal.h"
 
+uint32_t p8_time_ms(void) { return 0; }
+
 static int checks, fails;
 
 #define CHECK(cond, msg) do { \

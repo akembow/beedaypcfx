@@ -10,7 +10,7 @@ host harness and the PC-FX emulator both agree on what should be on screen.
 | v1 | Foundation & title screen | **done** (2026-12-29) — [docs/versions/v1.md](versions/v1.md) |
 | v2 | Core play loop | **done** (2026-12-29) — [docs/versions/v2.md](versions/v2.md) |
 | v3 | Critters and rules | **done** (2026-12-29) — [docs/versions/v3.md](versions/v3.md) |
-| v4 | Meta game: days, medals, scores, attract mode | planned |
+| v4 | Meta game: days, medals, scores, attract mode | **done** (2026-12-29) — [docs/versions/v4.md](versions/v4.md) |
 | v5 | Audio | planned |
 | v6 | PC-FX polish and hardware validation | planned |
 

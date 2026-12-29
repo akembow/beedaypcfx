@@ -16,12 +16,17 @@ built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
 (v1/v2 captures are still in `docs/images/`.)
 
-## Status: v3 — Critters and rules (v3.0.2)
+## Status: v4 — Meta game (v4.0.0)
 
-**v3 is complete and verified.** (v3.0.1 fixed a PC-FX double-buffer flicker
-from the v3.0.0 dirty-row upload; v3.0.2 fixed unaligned word writes in the
-baked tile blit that mangled ground/platform columns on the V810 — see the
-fix notes in [docs/versions/v3.md](docs/versions/v3.md).) On top of the v2 play loop (map, bee
+**v4 is complete and verified.** On top of v3 it adds the day-summary screen
+after level 4 (tier, nectar count, bonus, animated honey drop), top-5 high
+scores with three-letter name entry, the title high-score table, and the
+recorded attract-mode demos (idle on the title → attract; pad press → play).
+See [docs/versions/v4.md](docs/versions/v4.md). (v3.0.1 fixed a PC-FX
+double-buffer flicker from the v3.0.0 dirty-row upload; v3.0.2 fixed
+unaligned word writes in the baked tile blit that mangled ground/platform
+columns on the V810 — see the fix notes in
+[docs/versions/v3.md](docs/versions/v3.md).) On top of the v2 play loop (map, bee
 physics, flowers, pollen followers, hive payout, HUD, exit/results) the world
 now has its other inhabitants: the enemy swarm (escalating over time and in
 `hurry`, scattering your pollen on contact), frogs with a ground tongue on
@@ -108,6 +113,7 @@ python tools/ppm_to_png.py title.ppm title.png
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v6 and exit criteria |
+| [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |
 | [docs/versions/v3.md](docs/versions/v3.md) | v3: critters, rules, second PC-FX performance pass, evidence |
 | [docs/versions/v2.md](docs/versions/v2.md) | v2: play loop scope, deviations, PC-FX performance work, evidence |
 | [docs/versions/v1.md](docs/versions/v1.md) | v1: what is in, what is not, how it was verified |

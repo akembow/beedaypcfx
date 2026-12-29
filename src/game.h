@@ -49,6 +49,9 @@ typedef struct {
     int nenemies, nfrogs, ncocoons, nopen;
     int hum_on, hum_x, hum_cd;   /* hum_cd in whole frames */
     int spawn_flash;
+    /* v4 meta */
+    int day_t, hs_show, atr, atr_c, atr_i, atr_buttons;
+    int entry_rank, entry_slot;
 } GameDebug;
 
 void game_debug(GameDebug *d);

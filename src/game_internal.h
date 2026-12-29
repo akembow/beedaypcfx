@@ -21,6 +21,8 @@
 
 #define MODE_TITLE 0
 #define MODE_PLAY  1
+#define MODE_ENTRY 2
+#define MODE_DAY   3
 
 #define QUOTA         40
 #define EXIT_TY       12
@@ -149,6 +151,29 @@ extern int hurry;
 extern p8fix hurry_at;
 extern int adv_lock;
 
+/* v4: day summary, high scores / name entry, attract mode */
+extern int day_t;
+extern const char *const day_lines[7];
+extern const char *day_name;        /* day tier name (tier[3]) */
+extern int day_mul;                 /* day tier multiplier (tier[2]) */
+extern int day_k;                   /* day_nectars * day_mul (award_k input) */
+extern int hs_show;                 /* title shows the high-score table */
+extern int atr_active, atr_c, atr_i, atr_n;
+extern const char *atr_tape;
+extern int atr_len;
+
+typedef struct {
+    int active, rank, slot;
+    int ch[3];                      /* 1..26 */
+    int hi, lo;
+    int t;
+} Entry;
+extern Entry entry;
+
+int hs_rank(int hi, int lo);
+void hs_insert(int rank, int hi, int lo, int a, int b, int c);
+void hs_get(int i, int *hi, int *lo, int *a, int *b, int *c);
+
 /* apply_day() knobs (line 184), fixed point except e0 */
 extern p8fix dk_, rk_;
 extern int e0_;
@@ -173,5 +198,8 @@ int result_lines_build(ResultLine *out);
 /* ---- drawing entry points (game_draw.c) ---- */
 void draw_title(void);
 void draw_play(void);
+void draw_entry(void);
+void draw_day(void);
+void draw_bd(void);
 
 #endif /* GAME_INTERNAL_H */

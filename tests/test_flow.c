@@ -11,6 +11,8 @@
 
 #include "game_internal.h"
 
+uint32_t p8_time_ms(void) { return 0; }
+
 static int checks, fails;
 
 #define CHECK(cond, msg) do { \
@@ -120,7 +122,7 @@ int main(void)
     game_debug(&d);
     CHECK(d.lvl == 4 && d.mode == MODE_PLAY, "levels 2 -> 3 -> 4");
 
-    /* level 4 -> v2 placeholder wraps to level 1, day 2 */
+    /* level 4 -> day summary screen (v4) */
     tick(0, 2);
     exit_open = 1;
     p.x = p8_int(exit_tx * 8 + 4);
@@ -133,19 +135,47 @@ int main(void)
     game_set_buttons(P8_BTN_X); step();
     tick(0, 2);
     game_debug(&d);
-    CHECK(d.lvl == 1 && d.mode == MODE_PLAY && day == 2, "after level 4: wraps to level 1, day 2 (v2 placeholder for the day screen)");
-    CHECK(d.nfresh == 12, "level 1 flowers rebuilt for day 2");
-    CHECK(day_nectars == 0 && day_max == 0, "day counters reset by placeholder");
+    CHECK(d.mode == MODE_DAY && d.lvl == 1, "after level 4: day summary screen");
+    CHECK(day_nectars == 0 && day_max == 36, "day_max accumulated 9 per cleared level (4 x 9)");
+    CHECK(day_mul == 0 && day_name && strcmp(day_name, "no nectar") == 0,
+          "day_tier: 0 nectars = 'no nectar' x0");
+    CHECK(day_k == 0, "day_k = day_nectars * day_mul = 0");
 
-    /* ---- game over overlay -> abandon -> title ----------------------- */
+    /* advance on the day screen starts the next day */
+    tick(0, 2);
+    game_set_buttons(P8_BTN_X); step();
+    tick(0, 2);
+    game_debug(&d);
+    CHECK(d.mode == MODE_PLAY && day == 2 && d.lvl == 1, "advance on the day screen starts day 2 level 1");
+    CHECK(d.nfresh == 12 && d.card >= 88, "day 2 level 1 started fresh (card timer running)");
+    CHECK(day_nectars == 0 && day_max == 0, "day counters reset");
+
+    /* ---- game over -> abandon -> name entry -> high-score table ------ */
     game_over = 1;
     flash_timer = 0;
     tick(0, 179);
     CHECK(game_mode == MODE_PLAY, "game over still showing before 180 frames");
     tick(0, 3);
-    CHECK(game_mode == MODE_TITLE, "game over auto-abandons to the title after 180 frames");
     game_debug(&d);
-    CHECK(d.lvl >= 1 && d.lvl <= 4, "title_sky picks a valid sky variant");
+    CHECK(game_mode == MODE_ENTRY && d.entry_rank == 1, "game over auto-abandons to name entry (rank 1)");
+    CHECK(score_hi == 30, "four platinum clears = 300000 -> score_hi 30");
+    tick(0, 2);
+    game_set_buttons(P8_BTN_X); step();
+    tick(0, 2);
+    game_debug(&d);
+    CHECK(d.entry_slot == 2, "confirm moves to the next letter slot");
+    game_set_buttons(P8_BTN_X); step();
+    tick(0, 2);
+    game_set_buttons(P8_BTN_X); step();
+    tick(0, 2);
+    game_debug(&d);
+    CHECK(d.mode == MODE_TITLE && d.hs_show == 1, "third confirm inserts the score and returns to title (hs table)");
+    {
+        int hi, lo, a, b, c;
+        hs_get(1, &hi, &lo, &a, &b, &c);
+        CHECK(hi == 30 && lo == 0 && a == 1 && b == 1 && c == 1, "hs_insert stored score and letters in slot 1");
+    }
+    CHECK(hs_rank(30, 0) == 2, "inserted entry is no longer beaten by itself (next empty slot is 2)");
 
     printf("\n%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

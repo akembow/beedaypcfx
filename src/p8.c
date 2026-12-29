@@ -563,6 +563,34 @@ int p8_btn(int i)
     return (int)((buttons >> (unsigned)i) & 1u);
 }
 
+static uint32_t buttons_last, buttons_edge;
+
+void p8_frame_start(void)
+{
+    buttons_edge = buttons & ~buttons_last;
+    buttons_last = buttons;
+}
+
+int p8_btnp(int i)
+{
+    if (i < 0) return buttons_edge != 0;
+    return (int)((buttons_edge >> (unsigned)i) & 1u);
+}
+
+/* cartdata: 32 16-bit slots in RAM (persistence is a v4.x/v6 topic). */
+static int32_t cart_ram[32];
+
+int32_t p8_dget(int i)
+{
+    if ((unsigned)i >= 32u) return 0;
+    return cart_ram[i];
+}
+
+void p8_dset(int i, int32_t v)
+{
+    if ((unsigned)i < 32u) cart_ram[i] = v;
+}
+
 void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh)
 {
     int cx, cy;

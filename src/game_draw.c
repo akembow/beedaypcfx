@@ -94,33 +94,71 @@ static void outp(const char *s, p8fix x, p8fix y, int c)   /* line 1439 */
 
 /* -------------------------------------------------- title (lines 1446-1473) --- */
 
-/* Title background cache: at the title the sky, stars, landmark frame, hills
- * and clouds only depend on (game_lvl, time_fx), which are constant while the
- * title idles. Render them once into title_bg and memcpy them back each tick
- * (a 16 KB copy) instead of redrawing the whole background. */
+/* Static background cache for the title / entry screens: the sky, stars,
+ * landmark frame, hills and clouds only depend on (game_lvl, time_fx, cam_x),
+ * which are constant while those screens idle. Render them once into
+ * title_bg and memcpy them back each tick instead of redrawing everything. */
 static uint8_t title_bg[P8_SCREEN_W * P8_SCREEN_H] __attribute__((aligned(4)));
 static int title_bg_valid, title_bg_lvl;
-static p8fix title_bg_time;
+static p8fix title_bg_time, title_bg_cam;
 
-void draw_title(void)
+static void draw_static_bg(void)
 {
-    p8fix bob, wf_t;
-    int wf;
-
-    if (!title_bg_valid || title_bg_lvl != game_lvl || title_bg_time != time_fx) {
+    if (!title_bg_valid || title_bg_lvl != game_lvl || title_bg_time != time_fx
+        || title_bg_cam != cam_x) {
         draw_sky();
         draw_clouds();
         memcpy(title_bg, p8_screen, sizeof(title_bg));
         title_bg_valid = 1;
         title_bg_lvl = game_lvl;
         title_bg_time = time_fx;
+        title_bg_cam = cam_x;
     } else {
         memcpy(p8_screen, title_bg, sizeof(title_bg));
     }
+}
+
+void draw_title(void)
+{
+    p8fix bob, wf_t;
+    int wf;
+
+    draw_static_bg();
 
     if ((title_t & 0xFFFF) > 0x4000) {          /* title_t % 1 > 0.25 */
         p8_print("press button to start", P8_F(23), P8_F(103), 0);
         p8_print("press button to start", P8_F(22), P8_F(102), 7);
+    }
+
+    if (hs_show) {                              /* line 1453: high-score table */
+        int i, n;
+        char s[24];
+        char *d;
+        outp("^w^tv16 high scores", P8_F(20), P8_F(17), 10);
+        n = 1 + p8_flr(fmul_(title_t, P8_F(3)));
+        if (n > 5) n = 5;
+        for (i = 1; i <= n; i++) {
+            int hi, lo, a, b, c, x;
+            hs_get(i, &hi, &lo, &a, &b, &c);
+            d = sb_int(s, i);
+            d = sb_str(d, " ");
+            if (hi > 0 || lo > 0) {
+                char sc[16];
+                *d++ = (char)(96 + a);
+                *d++ = (char)(96 + b);
+                *d++ = (char)(96 + c);
+                *d++ = ' ';
+                *d = 0;
+                fmt_score(sc, hi, lo);
+                sb_str(d, sc);
+            } else {
+                sb_str(d, "--- 0");
+            }
+            x = 64 - (int)strlen(s) * 2;
+            p8_print(s, p8_int(x + 1), p8_int(42 + i * 11), 0);
+            p8_print(s, p8_int(x), p8_int(41 + i * 11), i == 1 ? 10 : 7);
+        }
+        return;
     }
 
     bob = fmul_(p8_sin(fmul_(title_t, P8_F(0.4))), P8_F(2));
@@ -445,5 +483,126 @@ void draw_play(void)                  /* _draw play part, line 1214 */
             p8_print(lines[i].text, p8_int(lines[i].x), p8_int(y), lines[i].col);
             y += 8;
         }
+    }
+
+    if (atr_active && atr_c > 0) draw_bd();     /* line 1314 */
+}
+
+/* ---------------------------------------------- v4: attract / entry / day --- */
+
+void draw_bd(void)                    /* line 1417 */
+{
+    draw_sky();
+    draw_clouds();
+    p8_rectfill(P8_F(0), P8_F(34), P8_F(63), P8_F(50), 0);
+    p8_sspr((atr_c / 4) % 2 * 8, 8, 8, 8, P8_F(22), P8_F(-3), P8_F(20), P8_F(20), 0, 0);
+    p8_sspr(32, 8, 8, 8, P8_F(22), P8_F(12), P8_F(20), P8_F(20), 0, 0);
+    p8_print("^w^tbee day", P8_F(4), P8_F(38), 10);
+}
+
+void draw_entry(void)                 /* line 1506 */
+{
+    Entry *e = &entry;
+    char buf[24];
+    char sc[16];
+    char *d;
+    int i;
+
+    draw_static_bg();
+    p8_rectfill(P8_F(14), P8_F(28), P8_F(113), P8_F(97), 0);
+    p8_rect(P8_F(14), P8_F(28), P8_F(113), P8_F(97), 10);
+    pc(e->rank == 1 ? "new top score!" : "you made the board!", 34, 10);
+    d = sb_str(buf, "score ");
+    fmt_score(sc, e->hi, e->lo);
+    sb_str(d, sc);
+    pc(buf, 44, 7);
+    d = sb_str(buf, "rank ");
+    sb_int(d, e->rank);
+    p8_print(buf, P8_F(52), P8_F(52), 6);
+    for (i = 0; i < 3; i++) {
+        char g[6];
+        int x = 46 + i * 14;
+        int col = (i == e->slot - 1) ? 7 : 6;
+        g[0] = '^'; g[1] = 'w'; g[2] = '^'; g[3] = 't';
+        g[4] = (char)(96 + e->ch[i]);
+        g[5] = 0;
+        p8_print(g, p8_int(x), P8_F(62), col);
+        if (i == e->slot - 1 && e->t % 16 < 10)
+            p8_line(p8_int(x), P8_F(75), p8_int(x + 6), P8_F(75), 10);
+    }
+    p8_print("arrows pick the letters", P8_F(18), P8_F(84), 5);
+    p8_print("z or x confirm", P8_F(36), P8_F(91), 5);
+}
+
+void draw_day(void)                   /* line 1171 */
+{
+    char buf[24];
+    char sc[16];
+    char *d;
+    int t, bx, g, lf, nx, i;
+
+    p8_cls();
+    d = sb_str(buf, "day ");
+    d = sb_int(d, day);
+    sb_str(d, " complete");
+    pc(buf, 6, 7);
+    pc(day_lines[(day < 7 ? day : 7) - 1], 16, 6);
+    if (day_t > 250) {
+        d = sb_int(buf, day_nectars);
+        d = sb_str(d, "/");
+        d = sb_int(d, day_max);
+        sb_str(d, " nectar");
+        pc(buf, 28, 9);
+        d = sb_str(buf, "x1.");
+        d = sb_int(d, day_mul);
+        d = sb_str(d, " ");
+        sb_str(d, day_name);
+        pc(buf, 38, 10);
+        if (day_k > 0) {
+            d = sb_str(buf, "+");
+            d = sb_int(d, day_k);
+            sb_str(d, "000");
+            pc(buf, 46, 10);
+        }
+        d = sb_str(buf, "score ");
+        fmt_score(sc, score_hi, score);
+        sb_str(d, sc);
+        pc(buf, 56, 7);
+        if (day_t % 30 < 20) pc("press button", 121, 6);
+    }
+    t = day_t - 40;
+    bx = (t < 40 ? t : 40) - p8_mid(0, t - 158, 40);
+    g = p8_mid(0, (t - 40) / 19, 4);
+    lf = t >= 158;
+    nx = bx + 51 - p8_mid(0, (t - 142) * 3, 48);
+    p8_rectfill(p8_int(0), p8_int(112), p8_int(127), p8_int(119), 4);
+    for (i = 0; i <= 4; i++) p8_spr(6, p8_int(0), p8_int(80 + i * 8), 1, 1, 0, 0);
+    p8_spr(12, p8_int(88), p8_int(104), 1, 1, 0, 0);
+    p8_spr(8, p8_int(88), p8_int(80), 1, 1, 0, 0);
+    p8_spr(9, p8_int(80), p8_int(88), 1, 1, 0, 0);
+    p8_spr(10, p8_int(96), p8_int(88), 1, 1, 0, 0);
+    p8_spr(7, p8_int(88), p8_int(96), 1, 1, 0, 0);
+    p8_spr(37, p8_int(88), p8_int(88), 1, 1, 0, 0);
+    p8_rectfill(p8_int(89), p8_int(95 - (10 - 4 + g) * 6 / 10), p8_int(94), p8_int(94), 9);
+    for (i = 2; i <= 4 - g; i++) p8_spr(4, p8_int(bx - i * 8), p8_int(93), 1, 1, 0, 0);
+    p8_spr(lf ? 25 : 24, p8_int(bx), p8_int(88), 1, 1, 0, 0);
+    p8_spr((lf ? 18 : 16) + (day_t / 3) % 2, p8_int(bx), p8_int(82), 1, 1, 0, 0);
+    if (g < 4) {
+        int u = (t - 40 > 0 ? t - 40 : 0) % 19;
+        p8_spr(4, p8_int(bx - 8 + u * 3), p8_int(93 - u * u / 70), 1, 1, 0, 0);
+    }
+    if (t >= 118 && t < 142) {
+        p8_circfill(p8_int(91), p8_int(91), p8_int(p8_mid(0, (t - 118) / 4, 3)), 9);
+        if (t < 134) p8_circ(p8_int(91), p8_int(91), p8_int((t - 118) / 2), 10);
+    }
+    if (t >= 124 && t < 202) {
+        p8_line(p8_int(nx), p8_int(94), p8_int(nx), p8_int(97), 9);
+        p8_circfill(p8_int(nx), p8_int(98), p8_int(2), 9);
+        p8_pset(p8_int(nx), p8_int(97), 10);
+    }
+    if (t >= 202) {
+        d = sb_str(buf, "+");
+        sb_int(d, 10000);              /* nectar_value */
+        p8_print(buf, p8_int(6), p8_int(70), 10);
     }
 }

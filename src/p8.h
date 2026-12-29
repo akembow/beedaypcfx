@@ -101,6 +101,13 @@ void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh);
 /* Buttons: PICO-8 btn(i) bits, see P8_BTN_* in game.h. */
 void p8_set_buttons(uint32_t mask);
 int p8_btn(int i);                      /* i < 0: any button (btn()) */
+/* Call once at the start of every game tick: computes btnp() edges. */
+void p8_frame_start(void);
+int p8_btnp(int i);                     /* btnp(i): newly pressed this tick */
+
+/* cartdata storage (PICO-8 dget/dset): 32 ints, cleared on boot. */
+int32_t p8_dget(int i);
+void p8_dset(int i, int32_t v);
 
 /* Math / RNG -------------------------------------------------------------- */
 p8fix p8_sin(p8fix turns);              /* 1.0 turn = full circle */

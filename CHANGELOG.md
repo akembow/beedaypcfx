@@ -5,6 +5,41 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v4.0.0 — 2026-12-29 — Meta game: days, high scores, attract mode
+
+Details and evidence: [docs/versions/v4.md](docs/versions/v4.md).
+
+### Added
+- **Day summary screen**: real `next_stage` day branch (`mode="day"`,
+  `day_t=0`, `day_tier` → `day_name`/`day_mul`, `day_k = day_nectars*mul`,
+  `award_k(day_k)`), `update_day` (counter cap 999; advance → `day += 1`,
+  counters reset, next day's level 1), `draw_day` (full animated summary:
+  text after 250 frames, farmer/hive sprites, honey drops, fill bar,
+  "+10000", blinking prompt), `day_lines`/`day_tiers` tables.
+- **High scores / name entry**: `p8_dget`/`p8_dset` (cartdata slots),
+  `hs_get`/`hs_better`/`hs_rank`/`hs_insert`, `start_entry`/`update_entry`/
+  `draw_entry` (3-letter entry, `p8_btnp` edges, cursor, big letters),
+  `abandon()` → entry when the score makes the board else attract,
+  title `hs_show` table with reveal animation and timeout.
+- **Attract mode**: `p8_attract.h` generated from the cart's `atr_tapes`
+  (two tapes, 1073/1056 bytes), `start_attract`/`end_attract`, button-layer
+  override (`gbtn`/`gbtn0`; tape bytes drive `btn()`), `draw_bd` banner,
+  title idle (6 s) → attract, 5 s hs table → 6 s idle → attract, idle > 900
+  frames during play → abandon, pad press during attract starts a real run.
+- **Runtime**: `p8_btnp` + `p8_frame_start`, `p8_dget`/`p8_dset`, shared
+  `draw_static_bg()` cache for title/entry, `MODE_ENTRY`/`MODE_DAY`,
+  `GameDebug` v4 fields.
+- **Tests**: `tests/test_meta.c` (9 checks) in `build.py test`; `test_flow.c`
+  updated for the day screen + name-entry flow (43 checks); total **111**.
+
+### Verified
+- Host tests 111/111; `pcfx-headless` boots v4, plays the scripted run, and
+  at field 4000 (no input) shows the attract demo replaying tape 1.
+
+### Limits
+- High scores are RAM-only for now (backup-RAM persistence still to wire).
+- Audio hooks still silent (v5).
+
 ## v3.0.2 — 2026-12-29 — Fix: unaligned tile writes (missing ground/tile columns on PC-FX)
 
 Bug fix only; scope unchanged from v3.0.0/v3.0.1.

@@ -10,6 +10,7 @@
  * mode (v4); audio (v5).
  */
 #include "game_internal.h"
+#include "p8_attract.h"
 
 #include <string.h>
 
@@ -150,7 +151,50 @@ int hurry;
 p8fix hurry_at;
 int adv_lock;
 
+int day_t;
+const char *day_name;
+int day_mul, day_k;
+int hs_show;
+int atr_active, atr_c, atr_i, atr_n;
+const char *atr_tape;
+int atr_len;
+Entry entry;
+
 static int idle_t;
+static uint32_t raw_buttons;        /* btn0(): the real pad, even in attract */
+static int atr_buttons;             /* tape byte for the current attract tick */
+
+/* Attract / entry timers (frames unless noted), line 1380-1387 */
+#define ATR_IDLE_SECS  6            /* seconds (title_t is in 16.16 s) */
+#define ATR_HS_SECS    5            /* seconds */
+#define ATR_CARD       50
+#define ATR_OVER       180
+#define ATR_ENT        900
+#define ATR_CUE        180
+#define ATR_GONE       900
+#define ATR_SEED       1
+
+/* day_lines / day_tiers (lines 1154-1156) */
+const char *const day_lines[7] = {
+    "the hive hums a little louder", "the queen sends her thanks",
+    "the honey runs thick tonight", "the hive is half full of honey",
+    "the old bees tell your story", "the flowers know your name",
+    "the hive is full. fly on",
+};
+static const struct { int n, mul; const char *name; } day_tiers[6] = {
+    { 36, 5, "perfect day" }, { 27, 4, "golden day" }, { 18, 3, "sweet day" },
+    { 9, 2, "good day" }, { 1, 1, "first taste" }, { 0, 0, "no nectar" },
+};
+static const char *const atr_lvs = "12";
+
+/* v4 button layer: btn() reads the attract tape while it replays (line 1392) */
+static int gbtn(int i)
+{
+    if (atr_active && i >= 0) return (atr_buttons >> i) & 1;
+    return p8_btn(i);
+}
+
+static int gbtn0(void) { return raw_buttons != 0; }
 /* apply_day() knobs (line 181) */
 p8fix dk_, rk_;
 int e0_;
@@ -1264,13 +1308,19 @@ static void next_stage(void)          /* line 191 */
 {
     game_lvl += 1;
     if (game_lvl > 4) {
-        /* cart: lvl, mode, day_t = 1, "day", 0 and shows the day summary (v4).
-         * v2 placeholder: wrap into the next day and play on. */
+        int i;
         game_lvl = 1;
-        day += 1;
-        day_nectars = 0;
-        day_max = 0;
-        start_stage();
+        game_mode = MODE_DAY;
+        day_t = 0;
+        for (i = 0; i < 6; i++) {
+            if (day_nectars >= day_tiers[i].n) {
+                day_name = day_tiers[i].name;
+                day_mul = day_tiers[i].mul;
+                break;
+            }
+        }
+        day_k = day_nectars * day_mul;
+        award_k(day_k);
         return;
     }
     start_stage();
@@ -1369,7 +1419,7 @@ static void title_sky(void)           /* line 209: random time of day */
 
 static int zx(void)                   /* line 1344 */
 {
-    return p8_btn(4) || p8_btn(5);
+    return gbtn(4) || gbtn(5);
 }
 
 static int advance(void)              /* line 1348 */
@@ -1384,14 +1434,87 @@ static int advance(void)              /* line 1348 */
     return 0;
 }
 
-static void abandon(void)             /* v2 placeholder for abandon() line 1414 */
+/* ------------------------------------------------ v4: high scores / entry -- */
+
+void hs_get(int i, int *hi, int *lo, int *a, int *b, int *c)   /* line 1358 */
 {
-    /* cart: hs_rank -> start_entry() (v4) else end_attract() -> attract tape.
-     * v2: go straight back to the title. */
+    int base = (i - 1) * 5;
+    *hi = p8_dget(base);
+    *lo = p8_dget(base + 1);
+    *a = p8_dget(base + 2);
+    *b = p8_dget(base + 3);
+    *c = p8_dget(base + 4);
+}
+
+static int hs_better(int hi, int lo, int hi2, int lo2)   /* line 1362 */
+{
+    return hi > hi2 || (hi == hi2 && lo > lo2);
+}
+
+int hs_rank(int hi, int lo)           /* line 1365: 1..5, 0 = not on the board */
+{
+    int i;
+    for (i = 1; i <= 5; i++) {
+        int ehi, elo, a, b, c;
+        hs_get(i, &ehi, &elo, &a, &b, &c);
+        if (hs_better(hi, lo, ehi, elo)) return i;
+    }
+    return 0;
+}
+
+void hs_insert(int rank, int hi, int lo, int a, int b, int c)   /* line 1371 */
+{
+    int i, j;
+    for (i = 5; i > rank; i--) {
+        int prev[5];
+        hs_get(i - 1, &prev[0], &prev[1], &prev[2], &prev[3], &prev[4]);
+        for (j = 0; j < 5; j++) p8_dset((i - 1) * 5 + j, prev[j]);
+    }
+    {
+        int base = (rank - 1) * 5;
+        p8_dset(base, hi);
+        p8_dset(base + 1, lo);
+        p8_dset(base + 2, a);
+        p8_dset(base + 3, b);
+        p8_dset(base + 4, c);
+    }
+}
+
+/* ---------------------------------------------------------- v4: attract --- */
+
+static void start_attract(void)       /* line 1396 */
+{
+    p8_srand(ATR_SEED);
+    atr_n = atr_n % P8_ATR_TAPE_COUNT + 1;
+    atr_tape = p8_atr_tapes[atr_n - 1];
+    atr_len = p8_atr_tape_len[atr_n - 1];
+    game_mode = MODE_PLAY;
+    atr_active = 1;
+    atr_buttons = 0;
+    atr_i = 0;
+    atr_c = ATR_CARD;
+    new_run();
+    game_lvl = atr_lvs[atr_n - 1] - '0';
+    start_stage();
+}
+
+static void end_attract(void)         /* line 1406 */
+{
+    atr_active = 0;
     game_mode = MODE_TITLE;
     title_t = 0;
     adv_lock = 1;
+    hs_show = 1;
+    p8_srand(p8_time_ms() | 1u);      /* cart: srand(t()) */
     title_sky();
+}
+
+static void start_entry(void);
+
+void abandon(void)                    /* line 1414 */
+{
+    if (hs_rank(score_hi, score)) start_entry();
+    else end_attract();
 }
 
 static void update_title(void)        /* line 1425 */
@@ -1400,8 +1523,63 @@ static void update_title(void)        /* line 1425 */
     if (advance()) {
         game_mode = MODE_PLAY;
         new_run();
+    } else if (title_t > (hs_show ? p8_int(ATR_HS_SECS) : p8_int(ATR_IDLE_SECS))) {
+        if (hs_show) hs_show = 0;
+        else if (!gbtn0()) start_attract();
+        title_t = 0;
     }
-    /* v4: attract mode timer branch */
+}
+
+/* ------------------------------------------------------ v4: name entry ----- */
+
+static void start_entry(void)         /* line 1475 */
+{
+    entry.active = 1;
+    entry.rank = hs_rank(score_hi, score);
+    entry.slot = 1;
+    entry.ch[0] = entry.ch[1] = entry.ch[2] = 1;
+    entry.hi = score_hi;
+    entry.lo = score;
+    entry.t = 0;
+    game_mode = MODE_ENTRY;
+    if (idle_t > ATR_ENT - ATR_CUE) idle_t = ATR_ENT - ATR_CUE;
+}
+
+static void update_entry(void)        /* line 1487 */
+{
+    Entry *e = &entry;
+    int a;
+    e->t = (e->t + 1) % 16;
+    if (p8_btnp(2)) e->ch[e->slot - 1] = e->ch[e->slot - 1] % 26 + 1;
+    if (p8_btnp(3)) e->ch[e->slot - 1] = (e->ch[e->slot - 1] + 24) % 26 + 1;
+    if (p8_btnp(0)) e->slot = e->slot > 1 ? e->slot - 1 : 1;
+    if (p8_btnp(1)) e->slot = e->slot < 3 ? e->slot + 1 : 3;
+    a = advance();
+    if (a && e->slot < 3) {
+        e->slot += 1;
+    } else if (a || idle_t > ATR_ENT) {
+        hs_insert(e->rank, e->hi, e->lo, e->ch[0], e->ch[1], e->ch[2]);
+        e->active = 0;
+        game_mode = MODE_TITLE;
+        title_t = 0;
+        hs_show = 1;
+        title_sky();
+    }
+}
+
+/* ------------------------------------------------------ v4: day summary ---- */
+
+static void update_day(void)          /* line 1162 */
+{
+    if (day_t < 999) day_t++;
+    if (advance()) {
+        day += 1;
+        day_nectars = 0;
+        day_max = 0;
+        game_mode = MODE_PLAY;
+        adv_lock = 1;
+        start_stage();
+    }
 }
 
 /* --------------------------------------------------------- play update ---- */
@@ -1429,8 +1607,8 @@ static void play_update(void)         /* _update play body, line 709 */
     current_speed = fmul_(fmul_(P8_F(MOVE_SPEED), boost),
                           p.nectar ? P8_F(NECTAR_DRAG) : P8_F(1));
     p.dx = 0;
-    if (p8_btn(0)) { p.dx = -current_speed; p.facing_left = 1; }
-    if (p8_btn(1)) { p.dx = current_speed; p.facing_left = 0; }
+    if (gbtn(0)) { p.dx = -current_speed; p.facing_left = 1; }
+    if (gbtn(1)) { p.dx = current_speed; p.facing_left = 0; }
 
     grounded = is_grounded();
     fly = zx();
@@ -1447,7 +1625,7 @@ static void play_update(void)         /* _update play body, line 709 */
     }
     jet_held = fly;
 
-    diving = p8_btn(3) && !grounded;
+    diving = gbtn(3) && !grounded;
     if (diving) p.dy += P8_F(DIVE_GRAVITY);
     p.dy = p8_mid(-P8_F(MAX_FALL), p.dy, diving ? P8_F(DIVE_MAX) : P8_F(MAX_FALL));
 
@@ -1506,11 +1684,33 @@ static void play_update(void)         /* _update play body, line 709 */
 
 void game_update(void)
 {
+    p8_frame_start();                     /* btnp() edges for this tick */
     /* idle_t = btn0() > 0 and 0 or min(idle_t + 1, 32000) */
-    if (p8_btn(-1)) idle_t = 0;
+    if (gbtn0()) idle_t = 0;
     else if (idle_t < 32000) idle_t++;
 
     if (game_mode == MODE_TITLE) { update_title(); return; }
+    if (game_mode == MODE_ENTRY) { update_entry(); return; }
+    if (!atr_active && idle_t > ATR_GONE) { abandon(); return; }
+    if (game_mode == MODE_DAY) { update_day(); return; }
+    if (atr_active) {                     /* line 674-686 */
+        if (gbtn0()) {
+            end_attract();
+            game_mode = MODE_PLAY;
+            new_run();
+            return;
+        }
+        if (atr_c > 0) {
+            atr_c--;
+            return;
+        }
+        atr_i++;
+        if (atr_i > atr_len || game_over || level_complete) {
+            end_attract();
+            return;
+        }
+        atr_buttons = atr_tape[atr_i - 1] - '0';
+    }
 
     if (game_over || level_complete) {          /* line 687 */
         if (flash_timer < 32000) flash_timer++;
@@ -1569,6 +1769,20 @@ void game_init(int force_level)
     nfollowers = 0;
     p.nsrc = -1;
     game_mode = MODE_TITLE;
+    day_t = 0;
+    day_name = day_tiers[5].name;
+    day_mul = 0;
+    day_k = 0;
+    hs_show = 0;
+    atr_active = 0;
+    atr_c = 0;
+    atr_i = 0;
+    atr_n = 0;
+    atr_buttons = 0;
+    atr_tape = 0;
+    atr_len = 0;
+    raw_buttons = 0;
+    entry.active = 0;
 
     if (force_level >= 1 && force_level <= 4)
         game_lvl = force_level;
@@ -1582,6 +1796,7 @@ void game_init(int force_level)
 
 void game_set_buttons(uint32_t mask)
 {
+    raw_buttons = mask;
     p8_set_buttons(mask);
 }
 
@@ -1601,6 +1816,10 @@ void game_draw(void)
 {
     if (game_mode == MODE_TITLE)
         draw_title();
+    else if (game_mode == MODE_ENTRY)
+        draw_entry();
+    else if (game_mode == MODE_DAY)
+        draw_day();
     else
         draw_play();
 }
@@ -1643,4 +1862,12 @@ void game_debug(GameDebug *d)
     d->hum_x = hum_on ? p8_flr(hum.x) : -1;
     d->hum_cd = hum_on ? p8_flr(hum.cd) : 0;
     d->spawn_flash = spawn_flash;
+    d->day_t = day_t;
+    d->hs_show = hs_show;
+    d->atr = atr_active;
+    d->atr_c = atr_c;
+    d->atr_i = atr_i;
+    d->atr_buttons = atr_buttons;
+    d->entry_rank = entry.active ? entry.rank : 0;
+    d->entry_slot = entry.active ? entry.slot : 0;
 }
