@@ -227,9 +227,52 @@ make -f Makefile.headless CHD=NO \
 ```
 
 CHD support is off (`CHD=NO`), so it reads `.cue`+`.bin` images directly.
-(An official Windows GUI build is also available from the pcfxemu releases —
-`pcfxemu-win64-*.zip`, `pcfx.exe` — for interactive testing when a BIOS is
-available.)
+
+### 7b. Build the Windows GUI emulator (`pcfx-gui.exe`)
+
+This is the **interactive** emulator to use on Windows. Build it from the same
+`vendor/pcfxemu` tree as `pcfx-headless.exe`, so it has the same native HLE
+BIOS fallback. (The prebuilt `pcfx.exe` 3.0f win64 zip from the pcfxemu
+releases shows a "BIOS not found" error for this disc; the locally built GUI
+boots it.)
+
+The Win64 GUI (`Makefile.win32`, target `win64`) needs a static SDL3 for
+gamepad input; the bundled script builds it:
+
+```sh
+# MSYS2 bash, mingw64 toolchain + ninja + cmake on PATH:
+export PATH="/c/msys64/mingw64/bin:/c/temp/opencode/pcfx/_dl/tools:<cmake>/bin:$PATH"
+export CMAKE_GENERATOR=Ninja JOBS=28
+cd /c/temp/opencode/pcfx/_dl/toolkit/vendor/pcfxemu
+./scripts/build_sdl3_mingw.sh win64          # -> third_party/sdl/install/win64/lib/libSDL3.a
+make -f Makefile.win32 win64 PRGNAME64=pcfx-gui.exe -j16
+cp pcfx-gui.exe /c/temp/opencode/pcfx/_dl/win-toolchain/bin/
+```
+
+Notes from the build machine:
+
+- `build_sdl3_mingw.sh` wants `x86_64-w64-mingw32-windres`; MSYS2 mingw64
+  only ships `windres.exe`, so `cp windres.exe
+  /c/msys64/mingw64/bin/x86_64-w64-mingw32-windres.exe`.
+- If MSYS `curl`/`tar` are blocked (`Permission denied`), download
+  `SDL3-3.4.10.tar.gz` from the libsdl-org GitHub release with Windows curl
+  into `third_party/sdl/` and extract it with Windows `tar
+  --strip-components=1` into `third_party/sdl/SDL3-3.4.10/`; the script then
+  skips both steps.
+- `pcfx-gui.exe` ended up fully static (`ldd` shows no MinGW DLL deps).
+
+Run it with the cue (a positional argument loads the disc):
+
+```powershell
+_dl\win-toolchain\bin\pcfx-gui.exe C:\temp\opencode\pcfx\beedaypcfx\build\pcfx\beedaypcfx.cue
+```
+
+The window title becomes the cue name and the emulator runs at once (CPU busy,
+title screen visible). On the build machine `C:\temp\opencode\pcfx\play_beeday_gui.cmd`
+wraps this command. Menu `System → BIOS → HLE/LLE` switches the BIOS mode;
+with no BIOS file present HLE is used automatically. The official
+`pcfxemu-win64-*.zip` release (`pcfx.exe`) can still be used interactively if
+you place a real BIOS next to it.
 
 ### 8. Build the project
 
