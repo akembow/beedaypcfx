@@ -61,18 +61,21 @@ static void print_trace(int frame)
 {
     GameDebug d;
     game_debug(&d);
-    printf("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+    printf("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
+           "%d,%d,%d,%d,%d,%d,%d,%d\n",
            frame, d.mode, d.lvl, d.px, d.py, d.grounded, d.stun, d.nectar,
            d.nfollowers, d.carried, d.nfresh, d.nspent, d.nready, d.banked,
            d.nectars_done, d.score, d.score_hi, d.exit_open, d.level_complete,
-           d.game_over, d.tally_shown, d.tally_total, d.time_s, d.card);
+           d.game_over, d.tally_shown, d.tally_total, d.time_s, d.card,
+           d.nenemies, d.nfrogs, d.ncocoons, d.nopen, d.hum_on, d.hum_x,
+           d.hum_cd, d.spawn_flash);
 }
 
 #define MAX_SCRIPT 128
 
 int main(int argc, char **argv)
 {
-    int level = 0, frames = 0, scale = 4, press_at = -1, trace = 0;
+    int level = 0, frames = 0, scale = 4, press_at = -1, trace = 0, warp = 0;
     uint32_t seed = 0x0bee0001u, drive = 0;
     const char *out = "frame.ppm";
     int sframe[MAX_SCRIPT], i;
@@ -88,6 +91,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--press-at") && i + 1 < argc) press_at = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--buttons") && i + 1 < argc) drive = (uint32_t)strtoul(argv[++i], 0, 0);
         else if (!strcmp(argv[i], "--trace")) trace = 1;
+        else if (!strcmp(argv[i], "--warp") && i + 1 < argc) warp = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) {
             const char *p = argv[++i];
             while (*p) {
@@ -117,11 +121,13 @@ int main(int argc, char **argv)
     p8_init();
     p8_srand(seed);
     game_init(level);
+    if (warp) game_debug_start_level(warp);
 
     if (trace)
         printf("frame,mode,lvl,px,py,grounded,stun,nectar,nfol,carried,nfresh,nspent,"
                "nready,banked,nectars,score,score_hi,exit_open,level_done,game_over,"
-               "tally_shown,tally_total,time_s,card\n");
+               "tally_shown,tally_total,time_s,card,"
+               "nenemies,nfrogs,ncocoons,nopen,hum_on,hum_x,hum_cd,spawn_flash\n");
 
     for (i = 0; i <= frames; i++) {
         uint32_t b = 0;

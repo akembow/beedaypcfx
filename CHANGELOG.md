@@ -5,6 +5,60 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v3.0.0 — 2026-12-29 — Critters and rules
+
+Enemies, frogs, butterflies/cocoons and the hummingbird, plus a second PC-FX
+performance pass (title back to 30 Hz, headroom for pollen bursts). Details:
+[docs/versions/v3.md](docs/versions/v3.md).
+
+### Added
+- **Enemies** (`src/game.c`): `edat`/`mk_enemy`/`make_enemies`,
+  `target_enemy_count`, `escalate` (half-map-ahead spawns, hurry spawns 128 px
+  behind, cap 10, `spawn_flash`), `update_enemies`, `check_enemy_hit`,
+  `hurt`, `scatter_pollen`, `enemy_hits_pollen`; enemy sprites + "swarm
+  incoming" message in `draw_play`.
+- **Frogs** (level 4): `update_frogs` (wind-up, tongue extend/retract, segment
+  hit test), `draw_frogs` (2x2 frog sprite, tongue lines incl. PICO-8 chained
+  `line(x0,y0,col)` via `p8_line_chain`, tip circle), `frog_x` table.
+- **Butterflies/cocoons** (levels 2-4): `lv_coc` decoding, `update_butterflies`
+  (open, flee/grace/run, loot loose grains as `thief` up to 8, sated drift,
+  body-bump bust/stun, steal the back carried grain, recovery by touch),
+  `draw_butterflies` with `pal(12, wing_col)`.
+- **Hummingbird** (level 3): `update_hummingbird` (contact stun+shove, nectar
+  knock-back to the source flower, sips the nearest filled flower, scared off
+  within 12 px, chases the bee when nothing is filled), `draw_hummingbird`,
+  `hum_drop`.
+- **apply_day** full knob set (`escalate_first/every`, `frog_wind`, `grudge`,
+  `bfly_spd`, `hum_spd`, `hum_cd`, `hum_sipt`).
+- **Runtime**: `p8_line_chain`; follower slots are now tombstone-based
+  (stable indices for cocoon `held` lists, append-at-tail preserved, 160
+  slots); `p.stun` and critter timers are 16.16 fixed point.
+- **Tests/tooling**: `tests/test_critters.c` (59 checks) wired into
+  `build.py test` (94 checks total); host `--warp N`
+  (`game_debug_start_level`); trace CSV critter columns;
+  `tools/emu/v3_play.txt`.
+
+### Changed (PC-FX performance)
+- Baked 8x8 sprites (pixel + mask words) for identity-palette `blit_tile`
+  (two word RMWs per row); `pal_dirty` tracking in `p8_pal`/`p8_pal_reset`.
+- Dirty-row KRAM uploads (`shadow` compare; unchanged rows skipped).
+- `fill_span` unrolled; `p8_sspr` column map + expanded sheet; `p8_print`
+  direct row stores.
+- Title background cache (sky/stars/hills/clouds memcpy'd each tick; logo and
+  text drawn on top).
+- Measured in `pcfx-headless`: title 24.6 → 30.0 ticks/s; play idle 30.0;
+  scripted fly/burst/hover/deliver 29.6–29.8 ticks/s.
+
+### Verified
+- Host: 94/94 white-box checks; scripted level-1 session unchanged (burst,
+  collect, deliver 6, score 630); warp-3 hummingbird chase/touch trace.
+- Emulator: `tools/emu/v3_play.txt` bursts the flower, collects pollen, flies
+  to the hive wall and delivers (banked 4, score 150 at field 740).
+
+### Not yet
+- v4 (day screen, high scores, attract mode), v5 (audio), v6 (headroom /
+  hardware validation).
+
 ## v2.0.0 — 2026-12-29 — Core play loop
 
 Playable level 1..4 loop: map, bee physics/collision, flowers, pollen economy,

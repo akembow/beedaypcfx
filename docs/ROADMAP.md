@@ -9,7 +9,7 @@ host harness and the PC-FX emulator both agree on what should be on screen.
 |---|---|---|
 | v1 | Foundation & title screen | **done** (2026-12-29) — [docs/versions/v1.md](versions/v1.md) |
 | v2 | Core play loop | **done** (2026-12-29) — [docs/versions/v2.md](versions/v2.md) |
-| v3 | Critters and rules | planned |
+| v3 | Critters and rules | **done** (2026-12-29) — [docs/versions/v3.md](versions/v3.md) |
 | v4 | Meta game: days, medals, scores, attract mode | planned |
 | v5 | Audio | planned |
 | v6 | PC-FX polish and hardware validation | planned |
@@ -60,7 +60,13 @@ Exit criteria: scripted-input host run clears level 1 (or reaches the exit)
 with a deterministic frame dump sequence; the same run in `pcfx-headless`
 shows the same HUD values; RAM still well below 2 MB.
 
-## v3 — Critters and rules
+## v3 — Critters and rules (done)
+
+Goal: enemies, frogs, butterflies/cocoons and the hummingbird, with their
+steal/stun/hum-drop rules. Delivered; see
+[docs/versions/v3.md](versions/v3.md) for the final scope, deviations and the
+v3 performance work (baked sprites, dirty-row uploads, title cache).
+Original scope notes kept below for reference.
 
 - Enemies: `make_enemies`/`mk_enemy`, `escalate`, `target_enemy_count`,
   `update_enemies`, `check_enemy_hit`, `enemy_hits_pollen`, `hurt`,

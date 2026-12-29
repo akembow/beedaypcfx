@@ -150,6 +150,33 @@ blue 1) — a black → grey haze → blue → purple glow horizon. See
   drops from 30 to 20 Hz (period 3 fields) — measure with the `time_fx` RAM
   dump trick described there before/after adding drawing work.
 
+## v3 notes (critters)
+
+- `edat` (line 14) is a constant table with fractional columns; on the V810
+  it is stored as integer thousandths (`500` = 0.50) and converted in
+  `mk_enemy()` with `milli()` → `fdiv_(p8_int(v), p8_int(1000))`, which
+  truncates exactly like PICO-8's 16.16 literals.
+- Timers that take `apply_day` values are 16.16: `p.stun`, frog `t`, cocoon
+  `flee`/`grace`/`run`, hummingbird `cd`/`sip`. `grudge = 15*dk` happens to
+  be an integer (15..33) for days 1..7.
+- Follower slots are stable (tombstone array, append-at-tail allocation).
+  Cocoon `held[]` stores slot indices; followers are marked `thief` while
+  held and stay in the followers list (so `update_followers` and the draw
+  loop still see them, and butterflies overwrite their positions each tick).
+- `update_butterflies`: opening a cocoon (`open` set) skips the flight logic
+  for that tick (Lua `if not c.open then ... else ... end`).
+- Critters per level: enemies everywhere (count `e0` on day 1, escalated);
+  cocoons via `lv_coc` (level 1: 0, level 2: 2, level 3: 4, level 4: 2);
+  frogs only on level 4 (`lvl \ 4 * e0`); hummingbird when `lv_sky[22] > 0`
+  (level 3, x = 740, patrol origin `hum.px/py`).
+- `hum.touch` latches contact so one touch = one stun; `p.stun <= 0` gates
+  re-steals. `p.kx` is the shove velocity (decays `*= 0.9` per tick).
+- The frog tongue's second `line(fx+8, 114, 2)` is PICO-8's chained form:
+  end point omitted = end of the previous line (implemented as
+  `p8_line_chain`).
+- All audio hooks inside these functions (`sfx(6)`, `sfx(12)`, `stop_music`,
+  `sfx(min(n,4))`, …) are left for v5.
+
 ## Things worth knowing before v2
 
 - The playfield is the full 128x16 map (no vertical scroll). The camera only

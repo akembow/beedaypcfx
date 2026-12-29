@@ -27,6 +27,13 @@ static uint8_t s_px[P8_SCREEN_W * P8_SCREEN_H];
 #define SQRT_TAB_N 4096
 static uint8_t s_sqrt[SQRT_TAB_N];
 
+/* Baked 8x8 sprites for the common identity-palette case: two 32-bit pixel
+ * words and two opacity-mask words per sprite row, so blit_tile can blend a
+ * whole row with two word read-modify-writes. Built in p8_init(). */
+static uint32_t bake_px[256][8][2];
+static uint32_t bake_msk[256][8][2];
+static uint8_t pal_dirty;            /* draw_pal is not the identity */
+
 /* ------------------------------------------------------------- helpers --- */
 
 static int32_t isqrt64(uint64_t n)
@@ -74,12 +81,6 @@ static inline void plot(int x, int y, int col)
     p8_screen[(y << 7) + x] = map_colour(c);
 }
 
-static inline void plot_raw(int x, int y, int col)
-{
-    if ((unsigned)x >= P8_SCREEN_W || (unsigned)y >= P8_SCREEN_H) return;
-    p8_screen[(y << 7) + x] = map_colour(col);
-}
-
 /* Solid horizontal run [x0, x1] on row y, word stores for the aligned body. */
 static void fill_span(int y, int x0, int x1, uint8_t c)
 {
@@ -93,6 +94,7 @@ static void fill_span(int y, int x0, int x1, uint8_t c)
     if (n >= 4) {
         uint32_t w = (uint32_t)c * 0x01010101u;
         u32_alias *wp = (u32_alias *)&row[x0];
+        while (n >= 16) { wp[0] = w; wp[1] = w; wp[2] = w; wp[3] = w; wp += 4; n -= 16; }
         while (n >= 4) { *wp++ = w; n -= 4; }
         x0 = (int)((uint8_t *)wp - row);
     }
@@ -108,6 +110,17 @@ static void blit_tile(int n, int dx0, int dy0)
     if (dx0 <= -8 || dx0 >= P8_SCREEN_W) return;
     if (dy0 <= -8 || dy0 >= P8_SCREEN_H) return;
     if (dx0 >= 0 && dx0 <= P8_SCREEN_W - 8 && dy0 >= 0 && dy0 <= P8_SCREEN_H - 8) {
+        if (!pal_dirty) {
+            int n8 = n & 255;
+            for (y = 0; y < 8; y++) {
+                const uint32_t *px = bake_px[n8][y];
+                const uint32_t *mk = bake_msk[n8][y];
+                u32_alias *d = (u32_alias *)&p8_screen[((dy0 + y) << 7) + dx0];
+                d[0] = (d[0] & ~mk[0]) | (px[0] & mk[0]);
+                d[1] = (d[1] & ~mk[1]) | (px[1] & mk[1]);
+            }
+            return;
+        }
         for (y = 0; y < 8; y++) {
             const uint8_t *src = &s_px[((base_y + y) << 7) + base_x];
             uint8_t *dst = &p8_screen[((dy0 + y) << 7) + dx0];
@@ -160,6 +173,27 @@ void p8_init(void)
             for (x = 0; x < P8_GFX_W; x++)
                 s_px[i * P8_GFX_W + x] = p8_gfx_pixel(x, i);
         }
+        /* baked sprites (identity palette) */
+        {
+            int n;
+            for (n = 0; n < 256; n++) {
+                int bx = (n & 15) * 8;
+                int by = (n >> 4) * 8;
+                for (i = 0; i < 8; i++) {
+                    int x;
+                    bake_px[n][i][0] = bake_px[n][i][1] = 0;
+                    bake_msk[n][i][0] = bake_msk[n][i][1] = 0;
+                    for (x = 0; x < 8; x++) {
+                        uint8_t c = s_px[((by + i) << 7) + bx + x];
+                        if (c) {
+                            int w = x >> 2, sh = (x & 3) * 8;
+                            bake_px[n][i][w] |= (uint32_t)c << sh;
+                            bake_msk[n][i][w] |= (uint32_t)0xFFu << sh;
+                        }
+                    }
+                }
+            }
+        }
     }
     p8_pal_reset();
     fill_on = 0;
@@ -180,13 +214,20 @@ void p8_fillp(int32_t p)
 
 void p8_pal(int a, int b)
 {
-    if (a >= 0 && a < 16) draw_pal[a] = (uint8_t)(b & 15);
+    if (a >= 0 && a < 16) {
+        int i;
+        draw_pal[a] = (uint8_t)(b & 15);
+        pal_dirty = 0;
+        for (i = 0; i < 16; i++)
+            if (draw_pal[i] != (uint8_t)i) { pal_dirty = 1; break; }
+    }
 }
 
 void p8_pal_reset(void)
 {
     int i;
     for (i = 0; i < 16; i++) draw_pal[i] = (uint8_t)i;
+    pal_dirty = 0;
 }
 
 /* --------------------------------------------------------- primitives ---- */
@@ -298,6 +339,8 @@ void p8_circ(p8fix x, p8fix y, p8fix r, int col)
     }
 }
 
+static p8fix last_line_x, last_line_y;
+
 void p8_line(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col)
 {
     int ax = p8_flr(x0), ay = p8_flr(y0);
@@ -305,6 +348,8 @@ void p8_line(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col)
     int dx = bx - ax, dy = by - ay;
     int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
     int err;
+    last_line_x = x1;
+    last_line_y = y1;
     if (dx < 0) dx = -dx;
     if (dy < 0) dy = -dy;
     err = dx - dy;
@@ -314,6 +359,11 @@ void p8_line(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col)
         if (2 * err >= -dy) { err -= dy; ax += sx; }
         if (2 * err <= dx) { err += dx; ay += sy; }
     }
+}
+
+void p8_line_chain(p8fix x0, p8fix y0, int col)
+{
+    p8_line(x0, y0, last_line_x, last_line_y, col);
 }
 
 /* ------------------------------------------------------------ sprites --- */
@@ -356,21 +406,32 @@ void p8_sspr(int sx, int sy, int sw, int sh,
 {
     int ddx = p8_flr(dx), ddy = p8_flr(dy);
     int idw = p8_flr(dw), idh = p8_flr(dh);
+    int16_t umap[P8_SCREEN_W * 2];
     int i, j;
     if (sw <= 0 || sh <= 0 || idw <= 0 || idh <= 0) return;
+    if (idw > (int)(sizeof(umap) / sizeof(umap[0])))
+        idw = (int)(sizeof(umap) / sizeof(umap[0]));
+    /* column lookup once per call (no per-pixel divisions) */
+    for (i = 0; i < idw; i++) {
+        int u = (i * sw) / idw;
+        if (flip_x) u = sw - 1 - u;
+        umap[i] = (int16_t)((sx + u) & 127);
+    }
     for (j = 0; j < idh; j++) {
-        int v = (int)(((int32_t)j * sh) / idh);
-        if ((unsigned)(ddy + j) >= P8_SCREEN_H) continue;
+        int v = (j * sh) / idh;
+        int yy = ddy + j;
+        const uint8_t *srcrow;
+        uint8_t *dstrow;
+        if ((unsigned)yy >= P8_SCREEN_H) continue;
         if (flip_y) v = sh - 1 - v;
+        srcrow = &s_px[((sy + v) & 127) << 7];
+        dstrow = &p8_screen[yy << 7];
         for (i = 0; i < idw; i++) {
-            int u = (int)(((int32_t)i * sw) / idw);
-            if (flip_x) u = sw - 1 - u;
-            if ((unsigned)(ddx + i) >= P8_SCREEN_W) continue;
-            {
-                int c = p8_gfx_pixel((sx + u) & 127, (sy + v) & 127);
-                if (c == 0) continue;
-                p8_screen[((ddy + j) << 7) + (ddx + i)] = map_colour(c);
-            }
+            int xx = ddx + i;
+            uint8_t c;
+            if ((unsigned)xx >= P8_SCREEN_W) continue;
+            c = srcrow[umap[i]];
+            if (c) dstrow[xx] = map_colour(c);
         }
     }
 }
@@ -416,21 +477,32 @@ void p8_print(const char *s, p8fix x, p8fix y, int col)
 {
     int px = p8_flr(x), py = p8_flr(y);
     int wide = 0, tall = 0, adv, g;
-    int hs, vs;
+    uint8_t cc = map_colour(col & 15);
     for (;;) {
         int gx, gy;
         s = text_glyph(s, &g, &wide, &tall, &adv);
         if (g < 0) break;
-        hs = wide ? 2 : 1;
-        vs = tall ? 2 : 1;
-        for (gy = 0; gy < P8_FONT_ROWS; gy++) {
-            uint8_t row = p8_font[g][gy];
-            for (gx = 0; gx < 3; gx++) {
-                int bx, by;
-                if (!(row & (4u >> gx))) continue;
-                for (by = 0; by < vs; by++)
-                    for (bx = 0; bx < hs; bx++)
-                        plot_raw(px + gx * hs + bx, py + gy * vs + by, col & 15);
+        if (px + 8 > 0 && px < P8_SCREEN_W) {
+            int hs = wide ? 2 : 1, vs = tall ? 2 : 1;
+            for (gy = 0; gy < P8_FONT_ROWS; gy++) {
+                uint8_t bits = p8_font[g][gy];
+                int by;
+                if (!bits) continue;
+                for (by = 0; by < vs; by++) {
+                    int yy = py + gy * vs + by;
+                    uint8_t *dst;
+                    int bx = 0;
+                    if ((unsigned)yy >= P8_SCREEN_H) continue;
+                    dst = &p8_screen[yy << 7];
+                    for (gx = 0; gx < 3; gx++) {
+                        if (bits & (4u >> gx)) {
+                            int sx = px + bx, k;
+                            for (k = 0; k < hs; k++, sx++)
+                                if ((unsigned)sx < P8_SCREEN_W) dst[sx] = cc;
+                        }
+                        bx += hs;
+                    }
+                }
             }
         }
         px += adv;

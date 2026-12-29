@@ -321,6 +321,15 @@ pcfx-headless --pcfx --frames 2600 --commands tools/emu/v2_play.txt --dump ram r
 If work per tick exceeds one 60 Hz field the loop silently drops to 20 Hz
 (period 3 fields) before reaching 15 Hz (period 4).
 
+Notes from v3: with the HLE BIOS the program starts almost immediately
+(frames ~0-20), so scripts can press confirm early (e.g. `50 B`); the game
+tick phase was found to be `play tick t = field 56 + 2*(t-5)` for a confirm
+at field 50 (`tools/emu/v3_play.txt`). Any RAM `extern` symbol can be read
+from the dump (`_time_fx`, `_title_t` for the title rate, `_game_mode`,
+`_score`, `_banked`, `_p`, …; `_p` is the `Player` struct: x, y, dx, dy, kx,
+xr, yr, stun …). v3 final rates: title 30.0 ticks/s, idle play 30.0, scripted
+flight with pollen/critters 29.6-29.8.
+
 ## BIOS and the emulator
 
 - `pcfx-headless` accepts `--bios-dir DIR_OR_FILE` (a real PC-FX BIOS dump, e.g.

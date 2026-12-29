@@ -34,12 +34,11 @@
 #define HILL_PAR        0.125
 #define HILL_PERIOD     128
 
-#define POLLEN_PER_FLOWER 8
-#define CARRY_LIMIT       8
-#define NECTAR_COST       10
 #define NECTAR_VALUE      10000
 #define NECTAR_DRAG       0.7
 #define PAY_BASE          10
+#define HUM_SCARE         12
+#define ENEMY_CAP         10
 
 #define TALLY_GAP     10
 #define ATR_OVER      180      /* game-over auto-abandon delay (cart atr_over) */
@@ -64,6 +63,34 @@ const int32_t lv_sky[4][23] = {
 };
 const int sky_y[8] = { 88, 96, 103, 108, 112, 115, 118, 120 };
 const char *const lv_name[4] = { "dawn daisies", "tulip noon", "lily dusk", "night bloom" };
+
+/* edat (line 14): x, y, dx, amp, rate, phase per enemy spawn slot.
+ * Fractional columns are stored in thousandths (integers) and converted to
+ * 16.16 in mk_enemy(); keeps the table integer-only for the V810. */
+static const int32_t edat[10][6] = {
+    { 200, 60, 500, 14, 330, 0 },
+    { 500, 80, -400, 12, 240, 500 },
+    { 760, 49, 450, 14, 280, 250 },
+    { 920, 66, -350, 12, 200, 750 },
+    { 0, 47, 400, 12, 310, 100 },
+    { 0, 72, -500, 14, 220, 600 },
+    { 0, 58, 550, 16, 260, 350 },
+    { 0, 84, -300, 8, 300, 850 },
+    { 0, 50, 600, 14, 190, 450 },
+    { 0, 66, -450, 10, 350, 150 },
+};
+
+/* frog_x (line 73) */
+static const int32_t frog_x[10] = { 164, 444, 708, 972, 304, 576, 760, 380, 640, 236 };
+
+/* lv_coc (line 71): cocoon encodings per level (v % 256 * 4, v \ 256) */
+static const int32_t lv_coc[4][4] = {
+    { 0, 0, 0, 0 },
+    { 12327, 12429, 0, 0 },
+    { 10791, 23111, 12933, 17099 },
+    { 10791, 15009, 0, 0 },
+};
+static const int lv_coc_n[4] = { 0, 2, 4, 2 };
 
 /* medals (line 76): {time limit, colour, bonus(k), name} */
 typedef struct { int t, col, bonus; const char *name; } Medal;
@@ -97,6 +124,16 @@ Follower followers[MAX_FOLLOWERS];
 int nfollowers;
 PayPop pay_pop;
 
+Enemy enemies[MAX_ENEMIES];
+int nenemies;
+Frog frogs[MAX_FROGS];
+int nfrogs;
+Cocoon cocoons[MAX_COCOONS];
+int ncocoons;
+Hum hum;
+int hum_on;
+int spawn_flash;
+
 int score, score_hi, day, day_nectars, day_max;
 int nectars_done, max_nectars, total_pollen, banked;
 int exit_open, exit_flash, exit_tx;
@@ -114,8 +151,11 @@ p8fix hurry_at;
 int adv_lock;
 
 static int idle_t;
-static p8fix dk_, rk_;      /* apply_day results, used from v3 */
-static int e0_;
+/* apply_day() knobs (line 181) */
+p8fix dk_, rk_;
+int e0_;
+p8fix escalate_first, escalate_every, frog_wind, grudge;
+p8fix bfly_spd, hum_spd, hum_cd, hum_sipt;
 
 /* ------------------------------------------------------- fixed helpers ---- */
 
@@ -237,7 +277,7 @@ static int carried_count(void)        /* line 174 */
 {
     int i, n = 0;
     for (i = 0; i < nfollowers; i++)
-        if (!followers[i].loose) n++;
+        if (!followers[i].dead && !followers[i].loose) n++;
     return n;
 }
 
@@ -267,20 +307,29 @@ static void build_flowers(void)       /* line 162 */
 
 /* ------------------------------------------------------------ followers --- */
 
+/* Followers live in a fixed slot array with tombstones: deleting a slot only
+ * marks it dead, so butterfly "held" lists can store stable slot indices and
+ * iteration keeps the relative order of the remaining followers (the C
+ * equivalent of PICO-8's delete-during-all() semantics, see PICO8_COMPAT). */
 static void del_follower(int i)
 {
-    memmove(&followers[i], &followers[i + 1],
-            (size_t)(nfollowers - 1 - i) * sizeof(Follower));
-    nfollowers--;
+    followers[i].dead = 1;
 }
 
 static int add_follower(void)
 {
-    if (nfollowers >= MAX_FOLLOWERS) return -1;
-    memset(&followers[nfollowers], 0, sizeof(Follower));
-    followers[nfollowers].src = -1;
-    followers[nfollowers].col = -1;
-    return nfollowers++;
+    int i;
+    if (nfollowers < MAX_FOLLOWERS) {
+        i = nfollowers++;               /* append: new grains join the tail */
+    } else {
+        for (i = 0; i < nfollowers; i++)
+            if (followers[i].dead) break;
+        if (i == nfollowers) return -1; /* pool exhausted */
+    }
+    memset(&followers[i], 0, sizeof(Follower));
+    followers[i].src = -1;
+    followers[i].col = -1;
+    return i;
 }
 
 static void spawn_pollen_burst(int x, int y, int src, int col)   /* line 653 */
@@ -309,6 +358,7 @@ static void update_followers(void)    /* line 913 */
     int i = 0;
     while (i < nfollowers) {
         Follower *f = &followers[i];
+        if (f->dead) { i++; continue; }
         if (!f->loose) {
             f->x += fmul_(lead_x - f->x, P8_F(FOLLOW_STRENGTH));
             f->y += fmul_(lead_y - f->y, P8_F(FOLLOW_STRENGTH));
@@ -431,6 +481,7 @@ static void bump_flower(Flower *f)    /* line 328 */
         int n = 0, blocked = 0, i = 0;
         while (i < nfollowers) {
             Follower *fl = &followers[i];
+            if (fl->dead) { i++; continue; }
             if (n >= room) break;
             if (!fl->loose) {
                 if (fl->src == key || (fl->col >= 0 && fl->col != (int)f->col)) {
@@ -526,6 +577,7 @@ static void collect_loose_pollen(void)   /* line 892 */
     int i;
     for (i = 0; i < nfollowers; i++) {
         Follower *f = &followers[i];
+        if (f->dead) continue;
         if (f->loose && f->floating) {
             if (f->pickup_delay > 0) {
                 f->pickup_delay--;
@@ -582,13 +634,9 @@ static void deliver_pollen(void)      /* line 1000 */
     }
     /* followers = only the loose ones (line 1028) */
     {
-        int w = 0, r;
+        int r;
         for (r = 0; r < nfollowers; r++)
-            if (followers[r].loose) {
-                if (w != r) followers[w] = followers[r];
-                w++;
-            }
-        nfollowers = w;
+            if (!followers[r].dead && !followers[r].loose) followers[r].dead = 1;
     }
 }
 
@@ -598,6 +646,414 @@ static void try_hive(int tx, int ty)  /* line 995 */
 }
 
 static void check_hive_dropoff(void) { each_corner(try_hive); }   /* line 989 */
+
+/* ===================================================== v3: critters ======= */
+
+static p8fix od_(p8fix ax, p8fix ay, p8fix bx, p8fix by)   /* od() line 863 */
+{
+    return p8_abs(ax - bx) + p8_abs(ay - by);
+}
+
+/* ------------------------------------------------------------- enemies ---- */
+
+static p8fix milli(int32_t v)           /* v / 1000 in 16.16 */
+{
+    return fdiv_(p8_int(v), p8_int(1000));
+}
+
+static void mk_enemy(int i, Enemy *e)   /* line 15, i is 1-based */
+{
+    const int32_t *t = edat[i - 1];
+    e->x = p8_int(t[0]);
+    e->y = e->y0 = p8_int(t[1]);
+    e->dx = fmul_(milli(t[2]), dk_);
+    e->amp = fmul_(p8_int(t[3]), rk_);
+    e->rate = milli(t[4]);
+    e->phase = milli(t[5]);
+}
+
+static void make_enemies(void)          /* line 19 */
+{
+    int i;
+    nenemies = 0;
+    for (i = 1; i <= e0_; i++) {
+        Enemy *e = &enemies[nenemies++];
+        mk_enemy(i, e);
+        if (i > 4) e->x = p8_int(128 * i - 384);
+    }
+}
+
+static int target_enemy_count(void)     /* line 141 */
+{
+    int n = e0_;
+    if (time_fx >= escalate_first)
+        n = e0_ + 1 + p8_flr(fdiv_(time_fx - escalate_first, escalate_every));
+    if (hurry) n += 2 + p8_flr(time_fx - hurry_at);
+    return n < ENEMY_CAP ? n : ENEMY_CAP;
+}
+
+static void escalate(void)              /* line 149 */
+{
+    int want = target_enemy_count();
+    while (nenemies < want) {
+        Enemy *e = &enemies[nenemies];
+        p8fix ax = p.x + P8_F(512);     /* p.x + map_w/2 */
+        mk_enemy(nenemies + 1, e);
+        if (hurry) ax = p.x - fmul_(p8_sgn(e->dx), P8_F(128));
+        e->x = fmod_floor_(ax, MAP_W);
+        nenemies++;
+        spawn_flash = 60;
+        /* sfx(snd_swarm) unless hurry: v5 */
+    }
+}
+
+static void update_enemies(void)        /* line 940 */
+{
+    int i;
+    for (i = 0; i < nenemies; i++) {
+        Enemy *e = &enemies[i];
+        e->x = fmod_floor_(e->x + e->dx, MAP_W);
+        if (e->amp)
+            e->y = e->y0 + fmul_(p8_sin(fmul_(time_fx, e->rate) + e->phase), e->amp);
+    }
+}
+
+static void scatter_pollen(void)        /* line 965 */
+{
+    int i;
+    if (hit_cd > 0) return;
+    hit_cd = 30;
+    for (i = 0; i < nfollowers; i++) {
+        Follower *f = &followers[i];
+        if (f->dead) continue;
+        if (!f->loose) {
+            f->loose = 1;
+            f->floating = 1;
+            f->pickup_delay = 20;
+            f->dx = p8_rnd(P8_F(2)) - P8_ONE;
+            f->dy = -p8_rnd(P8_ONE);
+        }
+    }
+}
+
+static void hurt(void)                  /* line 954 */
+{
+    if (hit_cd > 0 || game_over) return;
+    if (carried_count() == 0) {
+        game_over = 1;
+        p.nectar = 0;
+        /* stop_music(300); sfx(12): v5 */
+    } else {
+        scatter_pollen();
+    }
+}
+
+static void check_enemy_hit(void)       /* line 949 */
+{
+    int i;
+    for (i = 0; i < nenemies; i++) {
+        Enemy *e = &enemies[i];
+        if (near_(p.x, p.y, e->x, e->y, 6)) hurt();
+    }
+}
+
+static void enemy_hits_pollen(void)     /* line 979 */
+{
+    int i, j;
+    for (i = 0; i < nenemies; i++) {
+        Enemy *e = &enemies[i];
+        for (j = 0; j < nfollowers; j++) {
+            Follower *f = &followers[j];
+            if (f->dead) continue;
+            if (f->loose && near_(f->x, f->y, e->x, e->y, 6)) {
+                f->dx = p8_rnd(P8_F(2)) - P8_ONE;
+                f->dy = -p8_rnd(P8_ONE);
+            }
+        }
+    }
+}
+
+/* --------------------------------------------------------------- frogs ---- */
+
+static void update_frogs(void)          /* line 374 */
+{
+    int i;
+    p8fix bx = p.x + P8_F(4), by = p.y + P8_F(4);
+    for (i = 0; i < nfrogs; i++) {
+        Frog *g = &frogs[i];
+        p8fix mx = g->x + P8_F(8);
+        if (p8_abs(bx - mx) < P8_F(9) && by > P8_F(101)) hurt();
+        if (g->st == 0) {
+            if (g->t > 0) {
+                g->t -= P8_ONE;
+            } else if (p8_abs(bx - mx) < P8_F(96) && p.y > P8_F(99) && p.stun <= 0) {
+                g->st = 1;
+                g->t = frog_wind;
+            }
+        } else if (g->st == 1) {
+            if (p.stun > 0) {
+                g->st = 0;
+                g->t = P8_F(60);
+            } else {
+                g->t -= P8_ONE;
+                if (g->t <= 0) {
+                    p8fix dx = p8_mid(-P8_F(96), bx - mx, P8_F(96));
+                    p8fix dy = p8_max(by, P8_F(103)) - P8_F(113);
+                    p8fix len = p8_sqrt(fmul_(dx, dx) + fmul_(dy, dy));
+                    g->len = p8_max(len, P8_ONE);
+                    g->ux = fdiv_(dx, g->len);
+                    g->uy = fdiv_(dy, g->len);
+                    g->st = 2;
+                    g->t = P8_F(35);
+                    g->l = 0;
+                }
+            }
+        } else {
+            g->t -= P8_ONE;
+            if (g->t > P8_F(21))
+                g->l = p8_min(g->l + P8_F(8), g->len);
+            else if (g->t < P8_F(13))
+                g->l = p8_max(g->l - P8_F(8), 0);
+            if (g->t <= 0) {
+                g->st = 0;
+                g->t = P8_F(60);
+                g->l = 0;
+            }
+            {
+                p8fix px = bx - mx, py = by - P8_F(113);
+                if (g->l > 0 && p8_abs(px) < P8_F(108)) {
+                    p8fix u = p8_mid(fmul_(px, g->ux) + fmul_(py, g->uy), 0, g->l);
+                    p8fix qx = px - fmul_(u, g->ux);
+                    p8fix qy = py - fmul_(u, g->uy);
+                    if (fmul_(qx, qx) + fmul_(qy, qy) < P8_F(20)) hurt();
+                }
+            }
+        }
+    }
+}
+
+/* --------------------------------------------------- hummingbird / drop --- */
+
+static void hum_drop(Flower *f, int n)  /* line 554 */
+{
+    int i;
+    for (i = 1; i <= n; i++) {
+        int fi = add_follower();
+        Follower *d;
+        if (fi < 0) return;
+        d = &followers[fi];
+        d->x = p8_int(f->tx * 8 + 1) + p8_rnd(P8_F(6));
+        d->y = p8_int(f->ty * 8 + 9) + p8_rnd(P8_F(5));
+        d->loose = 1;
+        d->floating = 1;
+        d->col = (int8_t)f->col;
+        d->src = -1;
+        d->pickup_delay = 15;
+        d->dx = p8_rnd(P8_F(0.8)) - P8_F(0.4);
+        d->dy = P8_F(0.1);
+    }
+}
+
+static void update_butterflies(void)    /* line 438 */
+{
+    int ci;
+    for (ci = 0; ci < ncocoons; ci++) {
+        Cocoon *c = &cocoons[ci];
+        p8fix tx, ty, s;
+        if (!c->open) {
+            if (od_(p.x, p.y, c->x, c->y) < P8_F(11)) {
+                c->open = 1;
+                c->flee = 0;
+                c->grace = 0;
+                c->run = 0;
+                c->nheld = 0;
+            }
+            continue;                   /* Lua if/else: opening tick skips flight */
+        }
+        tx = p.x;
+        ty = p.y;
+        s = c->flee > 0 ? P8_F(1.1) : bfly_spd;
+        if (c->flee > 0) {
+            c->flee -= P8_ONE;
+            tx = c->x;
+            ty = P8_F(24);
+        } else if (c->grace > 0) {
+            c->grace -= P8_ONE;
+            tx = c->x;
+            ty = c->y;
+        } else if (c->run > 0) {
+            c->run -= P8_ONE;
+            tx = c->x + fmul_(p8_sgn(c->x - p.x), P8_F(32));
+            ty = P8_F(24);
+        } else {
+            int back = -1, j, n;
+            p8fix bd = P8_F(1000);
+            for (j = 0; j < nfollowers; j++) {
+                Follower *f = &followers[j];
+                if (f->dead) continue;
+                if (!f->loose) {
+                    back = j;
+                } else if (!f->thief && c->nheld < CARRY_LIMIT) {
+                    p8fix d = od_(f->x, f->y, c->x, c->y);
+                    if (d < bd) { bd = d; tx = f->x; ty = f->y; }
+                    if (d < P8_F(8)) {
+                        f->thief = 1;
+                        c->held[c->nheld++] = (int16_t)j;
+                    }
+                }
+            }
+            if (c->nheld >= CARRY_LIMIT) {
+                tx = c->x + fmul_(p8_sgn(c->x - p.x), P8_F(32));
+                ty = P8_F(24);
+            }
+            if (od_(p.x, p.y, c->x, c->y) < P8_F(10)) {
+                /* body bump: laden = bust (never punished); empty bump = stun */
+                if (c->nheld == 0 && back < 0 && !p.nectar && p.stun <= 0) {
+                    p.stun = grudge;
+                }
+                for (j = 0; j < c->nheld; j++) {
+                    Follower *f = &followers[c->held[j]];
+                    if (f->dead) continue;
+                    f->thief = 0;
+                    f->pickup_delay = 15;
+                }
+                c->nheld = 0;
+                c->flee = P8_F(45);
+            } else {
+                if (back >= 0 && c->nheld < CARRY_LIMIT && p.stun <= 0
+                    && od_(followers[back].x, followers[back].y, c->x, c->y) < P8_F(9)) {
+                    Follower *f = &followers[back];
+                    f->loose = 1;
+                    f->floating = 1;
+                    f->thief = 1;
+                    c->held[c->nheld++] = (int16_t)back;
+                    p.stun = grudge;
+                    c->run = grudge;
+                }
+                n = carried_count();
+                if (c->run <= 0 && n < CARRY_LIMIT && !p.nectar) {
+                    for (j = 0; j < c->nheld; j++) {
+                        int fi = c->held[j];
+                        Follower *f = &followers[fi];
+                        if (f->dead) continue;
+                        if (near_(p.x, p.y, f->x, f->y, 6)) {
+                            Follower saved = *f;
+                            int k;
+                            for (k = j; k < c->nheld - 1; k++) c->held[k] = c->held[k + 1];
+                            c->nheld--;
+                            del_follower(fi);
+                            saved.dead = 0;
+                            saved.thief = 0;
+                            saved.loose = 0;
+                            saved.floating = 0;
+                            saved.dx = 0;
+                            saved.dy = 0;
+                            {
+                                int ni = add_follower();
+                                if (ni >= 0) followers[ni] = saved;
+                            }
+                            if (c->nheld == 0) c->grace = grudge;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        c->x += p8_mid(-s, tx - c->x, s);
+        c->y = p8_mid(P8_F(18),
+                      c->y + p8_mid(P8_F(0.2) - s, ty - c->y, s - P8_F(0.2)) + p8_sin(time_fx),
+                      P8_F(100));
+        {
+            int j;
+            for (j = 0; j < c->nheld; j++) {
+                Follower *f = &followers[c->held[j]];
+                if (f->dead) continue;
+                f->x = c->x - P8_F(4);
+                f->y = c->y + P8_F(3 * (j + 1));
+                f->pickup_delay = 2;
+            }
+        }
+    }
+}
+
+static void update_hummingbird(void)    /* line 571 */
+{
+    p8fix tx, ty;
+    int touching;
+    if (!hum_on) return;
+    touching = od_(p.x, p.y, hum.x, hum.y) < P8_F(7);
+    if (touching && !hum.touch && !p.nectar && p.stun <= 0) {
+        p.stun = grudge;
+        p.kx = p.x < hum.x ? -P8_F(4) : P8_F(4);
+        hum.cd = hum_cd;
+    }
+    hum.touch = touching;
+    tx = hum.px;
+    ty = hum.py;
+    if (hum.cd > 0) {
+        hum.cd -= P8_ONE;
+        hum.has_tgt = 0;
+    } else if (p.nectar && p.nsrc >= 0) {
+        tx = p.x;
+        ty = p.y;
+        if (od_(p.x, p.y, hum.x, hum.y) < P8_F(7)) {
+            Flower *f = &flowers[p.nsrc];
+            hum_drop(f, f->filled);
+            f->state = FLOWER_READY;
+            f->filled = NECTAR_COST;
+            p.nectar = 0;
+            hum.cd = hum_cd;
+        }
+    } else {
+        int fi = hum.has_tgt ? hum.tgt : -1;
+        if (fi < 0 || flowers[fi].filled <= 0) {
+            int gi;
+            p8fix bd = P8_F(9999);
+            fi = -1;
+            for (gi = 0; gi < nflowers; gi++) {
+                Flower *g = &flowers[gi];
+                if (g->filled > 0) {
+                    p8fix d = p8_abs(p8_int(g->tx * 8 + 4) - hum.x)
+                              + p8_abs(p8_int(g->ty * 8) - hum.y);
+                    if (d < bd) { bd = d; fi = gi; }
+                }
+            }
+            hum.tgt = fi;
+            hum.has_tgt = fi >= 0;
+        }
+        if (fi >= 0) {
+            Flower *f = &flowers[fi];
+            tx = p8_int(f->tx * 8);
+            ty = p8_int(f->ty * 8 - 2);
+            if (od_(p.x, p.y, hum.x, hum.y) < P8_F(HUM_SCARE)) {
+                hum.has_tgt = 0;
+                hum.cd = hum_cd;
+            } else if (p8_abs(tx - hum.x) + p8_abs(ty - hum.y) < P8_F(3)) {
+                hum.sip += P8_ONE;
+                if (hum.sip >= hum_sipt) {
+                    hum.sip = 0;
+                    f->state = FLOWER_SPENT;
+                    f->filled = (uint8_t)(f->filled - 1);
+                    hum_drop(f, 1);
+                    if (f->filled <= 0) {
+                        hum.has_tgt = 0;
+                        hum.cd = hum_cd;
+                    }
+                }
+            }
+        } else {
+            tx = p.x;
+            ty = p.y;
+        }
+    }
+    if (tx > hum.x + P8_ONE) hum.fr = 1;
+    else if (tx < hum.x - P8_ONE) hum.fr = 0;
+    hum.x += p8_mid(-hum_spd, tx - hum.x, hum_spd);
+    hum.y = p8_mid(P8_F(10),
+                   hum.y + p8_mid(-hum_spd, ty - hum.y, hum_spd)
+                   + fmul_(p8_sin(fmul_(time_fx, P8_F(2))), P8_F(0.4)),
+                   P8_F(110));
+}
 
 /* ----------------------------------------------------------- collision ---- */
 
@@ -777,9 +1233,17 @@ p8fix spr3_x(p8fix x)                 /* line 857: spr3's x adjustment */
 static void apply_day(void)           /* line 181 */
 {
     int d = day < 7 ? day : 7;
-    dk_ = fdiv_(p8_int(4 + d), p8_int(5));
-    rk_ = fdiv_(p8_int(9 + d), p8_int(10));
+    dk_ = fdiv_(p8_int(4 + d), p8_int(5));      /* (4 + d) / 5 */
+    rk_ = fdiv_(p8_int(9 + d), p8_int(10));     /* (9 + d) / 10 */
     e0_ = 3 + d;
+    escalate_first = fdiv_(P8_F(90), dk_);
+    escalate_every = fdiv_(P8_F(45), dk_);
+    frog_wind = fdiv_(P8_F(54), dk_);
+    grudge = fmul_(P8_F(15), dk_);
+    bfly_spd = p8_min(fmul_(P8_F(1.35), rk_), P8_F(1.9));
+    hum_spd = p8_min(fmul_(P8_F(1.5), rk_), P8_F(1.9));
+    hum_cd = fdiv_(P8_F(150), dk_);
+    hum_sipt = fdiv_(P8_F(18), rk_);
 }
 
 static void start_stage(void);
@@ -825,7 +1289,30 @@ static void start_stage(void)         /* line 214 */
     wing_col = S(s, 22);
     card = 90;
 
-    /* v3: cocoons, frogs, hummingbird, enemies */
+    /* cocoons (line 221) */
+    ncocoons = 0;
+    for (i = 0; i < lv_coc_n[game_lvl - 1]; i++) {
+        int32_t v = lv_coc[game_lvl - 1][i];
+        Cocoon *c = &cocoons[ncocoons++];
+        memset(c, 0, sizeof(*c));
+        c->x = p8_int((v % 256) * 4);
+        c->y = p8_int(v / 256);
+    }
+    /* frogs (line 223): level 4 only (lvl \ 4) */
+    nfrogs = 0;
+    for (i = 1; i <= (game_lvl / 4) * e0_; i++) {
+        Frog *g = &frogs[nfrogs++];
+        memset(g, 0, sizeof(*g));
+        g->x = p8_int(frog_x[i - 1]);
+    }
+    /* hummingbird (line 225) */
+    hum_on = S(s, 21) > 0;
+    if (hum_on) {
+        memset(&hum, 0, sizeof(hum));
+        hum.x = hum.px = p8_int(S(s, 21));
+        hum.y = hum.py = p8_int(22);
+        hum.tgt = -1;
+    }
 
     p.x = P8_F(32);
     p.y = P8_F(56);
@@ -838,11 +1325,12 @@ static void start_stage(void)         /* line 214 */
     p.nsrc = -1;
 
     nfollowers = 0;
+    make_enemies();
     cam_x = 0;
     pay_pop.v = 0; pay_pop.t = 0; pay_pop.x = 0; pay_pop.y = 0;
     pay_pop.s[0] = 0; pay_pop.c = 0;
     banked = 0; exit_open = 0; exit_flash = 0;
-    hop_grace = 0; jet_held = 0;
+    hop_grace = 0; jet_held = 0; spawn_flash = 0;
     hurry = 0; hurry_at = 0;
     hive_haul = 0;
     medal_name = 0; medal_bonus = 0;
@@ -925,7 +1413,8 @@ static void play_update(void)         /* _update play body, line 709 */
 
     if (time_fx < P8_F(9999)) time_fx += TICK_1_30;
     if (card > 0) card--;
-    /* v3: escalate(); v5: update_sound() */
+    escalate();
+    /* v5: update_sound() */
     if (hit_cd > 0) hit_cd--;
 
     if (is_grounded()) {
@@ -963,7 +1452,7 @@ static void play_update(void)         /* _update play body, line 709 */
     p.dy = p8_mid(-P8_F(MAX_FALL), p.dy, diving ? P8_F(DIVE_MAX) : P8_F(MAX_FALL));
 
     if (p.stun > 0) {
-        p.stun--;
+        p.stun -= P8_ONE;
         p.dx = 0;
         p.dy = P8_F(0.25);
     }
@@ -985,9 +1474,13 @@ static void play_update(void)         /* _update play body, line 709 */
     check_pollen_pickup();
     collect_loose_pollen();
     update_followers();
-    /* v3: update_enemies, check_enemy_hit, enemy_hits_pollen */
+    update_enemies();
+    check_enemy_hit();
+    enemy_hits_pollen();
     check_hive_dropoff();
-    /* v3: update_butterflies, update_frogs, update_hummingbird */
+    update_butterflies();
+    update_frogs();
+    update_hummingbird();
 
     if (!is_grounded()) {
         wing_timer += 1;
@@ -1092,6 +1585,18 @@ void game_set_buttons(uint32_t mask)
     p8_set_buttons(mask);
 }
 
+void game_debug_start_level(int lvl)
+{
+    if (lvl < 1) lvl = 1;
+    if (lvl > 4) lvl = 4;
+    game_mode = MODE_PLAY;
+    game_lvl = lvl;
+    day = 1;
+    time_fx = 0;
+    adv_lock = 1;
+    start_stage();
+}
+
 void game_draw(void)
 {
     if (game_mode == MODE_TITLE)
@@ -1108,7 +1613,7 @@ void game_debug(GameDebug *d)
     d->px = p8_flr(p.x);
     d->py = p8_flr(p.y);
     d->grounded = is_grounded();
-    d->stun = p.stun;
+    d->stun = p8_flr(p.stun);
     d->nectar = p.nectar;
     d->nfollowers = nfollowers;
     d->carried = carried_count();
@@ -1129,4 +1634,13 @@ void game_debug(GameDebug *d)
     d->tally_total = tally_total;
     d->time_s = p8_flr(time_fx);
     d->card = card;
+    d->nenemies = nenemies;
+    d->nfrogs = nfrogs;
+    d->ncocoons = ncocoons;
+    d->nopen = 0;
+    for (i = 0; i < ncocoons; i++) if (cocoons[i].open) d->nopen++;
+    d->hum_on = hum_on;
+    d->hum_x = hum_on ? p8_flr(hum.x) : -1;
+    d->hum_cd = hum_on ? p8_flr(hum.cd) : 0;
+    d->spawn_flash = spawn_flash;
 }

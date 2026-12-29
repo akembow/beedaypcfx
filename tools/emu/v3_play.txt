@@ -1,0 +1,28 @@
+# v3 emulator play script (mapped from the host script, play tick t <-> field 56 + 2*(t-5))
+40 NONE
+56 B
+58 B RIGHT
+214 RIGHT
+248 B
+264 NONE
+284 B
+292 NONE
+312 B
+320 NONE
+340 B
+348 NONE
+360 B
+368 NONE
+380 B
+388 NONE
+400 B
+408 NONE
+420 B
+428 NONE
+440 B
+448 NONE
+460 B
+468 NONE
+480 B
+488 NONE
+508 B LEFT

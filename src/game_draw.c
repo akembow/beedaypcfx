@@ -94,13 +94,29 @@ static void outp(const char *s, p8fix x, p8fix y, int c)   /* line 1439 */
 
 /* -------------------------------------------------- title (lines 1446-1473) --- */
 
+/* Title background cache: at the title the sky, stars, landmark frame, hills
+ * and clouds only depend on (game_lvl, time_fx), which are constant while the
+ * title idles. Render them once into title_bg and memcpy them back each tick
+ * (a 16 KB copy) instead of redrawing the whole background. */
+static uint8_t title_bg[P8_SCREEN_W * P8_SCREEN_H] __attribute__((aligned(4)));
+static int title_bg_valid, title_bg_lvl;
+static p8fix title_bg_time;
+
 void draw_title(void)
 {
     p8fix bob, wf_t;
     int wf;
 
-    draw_sky();
-    draw_clouds();
+    if (!title_bg_valid || title_bg_lvl != game_lvl || title_bg_time != time_fx) {
+        draw_sky();
+        draw_clouds();
+        memcpy(title_bg, p8_screen, sizeof(title_bg));
+        title_bg_valid = 1;
+        title_bg_lvl = game_lvl;
+        title_bg_time = time_fx;
+    } else {
+        memcpy(p8_screen, title_bg, sizeof(title_bg));
+    }
 
     if ((title_t & 0xFFFF) > 0x4000) {          /* title_t % 1 > 0.25 */
         p8_print("press button to start", P8_F(23), P8_F(103), 0);
@@ -225,6 +241,57 @@ static void draw_exit(void)           /* line 1054 */
     }
 }
 
+/* ------------------------------------------------- v3: critter drawing ---- */
+
+static void draw_butterflies(void)    /* line 541 */
+{
+    int i;
+    p8_pal(12, wing_col);
+    for (i = 0; i < ncocoons; i++) {
+        Cocoon *c = &cocoons[i];
+        p8fix x = fmod_floor_(c->x - cam_x + P8_F(8), MAP_W) - P8_F(8);
+        if (c->open) {
+            int fr = 33 + (p8_flr(fmul_(time_fx, P8_F(8))) % 2);
+            p8_spr(fr, x - P8_F(4), c->y - P8_F(4), 1, 1, 0, 0);
+        } else {
+            p8_line(x, c->y - P8_F(10), x, c->y - P8_F(5), 6);
+            p8_spr(32, x - P8_F(4), c->y - P8_F(4), 1, 1, 0, 0);
+        }
+    }
+    p8_pal_reset();
+}
+
+static void draw_frogs(void)          /* line 425 */
+{
+    int i;
+    for (i = 0; i < nfrogs; i++) {
+        Frog *g = &frogs[i];
+        p8fix fx = fmod_floor_(g->x - cam_x + P8_F(16), MAP_W) - P8_F(16);
+        if (g->st == 2 && g->l > 0) {
+            p8fix tx = fx + P8_F(8) + fmul_(g->ux, g->l);
+            p8fix ty = P8_F(113) + fmul_(g->uy, g->l);
+            p8_line(fx + P8_F(8), P8_F(113), tx, ty, 8);
+            p8_line_chain(fx + P8_F(8), P8_F(114), 2);  /* line(fx+8, 114, 2) */
+            p8_circfill(tx, ty, P8_F(2), 8);
+        }
+        {
+            int n = g->st > 0 ? 86
+                    : (fmod_floor_(time_fx, P8_F(4)) < P8_F(0.15) ? 84 : 82);
+            p8_spr(n, fx, P8_F(104), 2, 2, 0, 0);
+        }
+    }
+}
+
+static void draw_hummingbird(void)    /* line 647 */
+{
+    p8fix x;
+    int n;
+    if (!hum_on) return;
+    x = fmod_floor_(hum.x - cam_x + P8_F(16), MAP_W) - P8_F(16);
+    n = 48 + (p8_flr(fmul_(time_fx, P8_F(30))) % 2) * 2;
+    p8_spr(n, x - P8_F(8), hum.y - P8_F(8), 2, 2, hum.fr, 0);
+}
+
 static int rainbow_color(int i)       /* line 1211 */
 {
     return 8 + i % 7;
@@ -246,12 +313,24 @@ void draw_play(void)                  /* _draw play part, line 1214 */
 
     if (card > 0) pc(lv_name[game_lvl - 1], 44, 7);
 
+    draw_butterflies();
+    draw_frogs();
+    draw_hummingbird();
+
     /* followers (line 1231) */
     for (i = 0; i < nfollowers; i++) {
         Follower *f = &followers[i];
+        if (f->dead) continue;
         p8_pal(10, f->col >= 0 ? (p8_gff[(uint8_t)f->col] >> 4) : 7);
         p8_spr(4, spr3_x(f->x - cam_x), f->y, 1, 1, 0, 0);
         p8_pal_reset();
+    }
+
+    /* enemies (line 1236) */
+    for (i = 0; i < nenemies; i++) {
+        Enemy *e = &enemies[i];
+        int fr = 28 + (p8_flr(fmul_(time_fx, P8_F(8)) + fmul_(e->phase, P8_F(7))) % 2);
+        p8_spr(fr, spr3_x(e->x - cam_x), e->y, 1, 1, e->dx < 0, 0);
     }
 
     /* bee body + wings (lines 1241-1244) */
@@ -304,7 +383,10 @@ void draw_play(void)                  /* _draw play part, line 1214 */
                         P8_F(20), P8_F(1), 9);
     }
 
-    /* v3: spawn_flash "swarm incoming" */
+    if (spawn_flash > 0) {            /* line 1272 */
+        spawn_flash -= 1;
+        if (spawn_flash % 8 < 5) p8_print("swarm incoming", P8_F(36), P8_F(40), 8);
+    }
 
     if (exit_open) {                  /* line 1276 */
         if (exit_flash > 0) {

@@ -73,17 +73,32 @@ static void king_reg16(u16 reg, u16 value)
         : : [reg] "r" (reg), [value] "r" (value));
 }
 
-/* Upload the whole 128x128 screen to a KRAM page as 4bpp pixels. */
-static void upload_screen(u32 base)
+/* Shadow of the last uploaded frame (both KRAM pages are always kept in sync;
+ * a row that did not change since the previous tick is already correct in
+ * both pages and its upload is skipped). */
+typedef uint32_t u32_alias __attribute__((may_alias));
+static uint8_t shadow[SRC_W * SRC_H] __attribute__((aligned(4)));
+
+/* Upload the 128x128 screen to a KRAM page as 4bpp pixels. incremental=0
+ * uploads every row and seeds the shadow; incremental=1 only uploads rows
+ * whose bytes differ from the shadow. */
+static void upload_screen(u32 base, int incremental)
 {
     unsigned y, x;
     for (y = 0; y < SRC_H; y++) {
-        const uint8_t *row = &p8_screen[y * SRC_W];
+        const u32_alias *src = (const u32_alias *)&p8_screen[y * SRC_W];
+        u32_alias *sh = (u32_alias *)&shadow[y * SRC_W];
+        int changed = !incremental;
+        if (!changed) {
+            for (x = 0; x < SRC_W / 4; x++)
+                if (src[x] != sh[x]) { changed = 1; break; }
+        }
+        if (!changed) continue;
+        for (x = 0; x < SRC_W / 4; x++) sh[x] = src[x];
         kram_set_write_inline(base + y * WORDS_PER_ROW, 1);
         kram_begin_burst();
         for (x = 0; x < WORDS_PER_ROW; x++) {
-            typedef uint32_t u32_alias __attribute__((may_alias));
-            uint32_t w = *(const u32_alias *)&row[x * 4];   /* p8_screen is 4-aligned */
+            uint32_t w = src[x];
             kram_write_latched((u16)(((w & 0xFu) << 12)
                                      | (((w >> 8) & 0xFu) << 8)
                                      | (((w >> 16) & 0xFu) << 4)
@@ -242,8 +257,8 @@ int main(void)
 
     /* First frame into both pages, shown on page 0. */
     game_draw();
-    upload_screen(PAGE0_BASE);
-    upload_screen(PAGE1_BASE);
+    upload_screen(PAGE0_BASE, 0);
+    upload_screen(PAGE1_BASE, 0);
     flip_to(PAGE0_BASE);
 
     /* Loop: 60 Hz field pace, 30 Hz game tick. Each finished frame is
@@ -260,7 +275,7 @@ int main(void)
             game_update();
             game_draw();
             pending = (front == PAGE0_BASE) ? PAGE1_BASE : PAGE0_BASE;
-            upload_screen(pending);
+            upload_screen(pending, 1);
             flip_pending = 1;
         }
         field++;

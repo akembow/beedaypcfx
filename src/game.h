@@ -45,9 +45,15 @@ typedef struct {
     int tally_shown, tally_total;
     int time_s;            /* flr(time) */
     int card;
+    /* v3 critters */
+    int nenemies, nfrogs, ncocoons, nopen;
+    int hum_on, hum_x, hum_cd;   /* hum_cd in whole frames */
+    int spawn_flash;
 } GameDebug;
 
 void game_debug(GameDebug *d);
+/* Harness/test helper: jump straight into play on level `lvl` (day 1). */
+void game_debug_start_level(int lvl);
 
 #ifdef __cplusplus
 }

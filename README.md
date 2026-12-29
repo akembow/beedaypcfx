@@ -10,27 +10,29 @@ in `src/`, built for the PC-FX by a V810 LLVM toolchain, and verified without
 hardware by (a) running the same C game code on a host harness and (b) booting the
 built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
-| v2 host harness: pollen chain | v2 host harness: delivered 6 pollen | v2 on the PC-FX emulator |
+| v3 host: hummingbird chase | v3 PC-FX emulator: pollen burst + swarm | v2 host: pollen chain / delivered |
 |---|---|---|
-| ![followers](docs/images/v2_host_followers.png) | ![delivered](docs/images/v2_host_delivered.png) | ![pcfx](docs/images/v2_pcfx_emulator.png) |
+| ![hummingbird](docs/images/v3_host_hummingbird.png) | ![pollen](docs/images/v3_pcfx_pollen.png) | ![followers](docs/images/v2_host_followers.png) ![delivered](docs/images/v2_host_delivered.png) |
 
-(v1 title-screen captures are still in `docs/images/v1_*.png`.)
+(v1/v2 captures are still in `docs/images/`.)
 
-## Status: v2 — Core play loop
+## Status: v3 — Critters and rules
 
-**v2 is complete and verified.** Press confirm on the title and you play a full
-level loop: the 128x16 map loads and scrolls, the bee walks/hops/hovers/dives
-with tile collision, flowers burst into pollen, pollen follows in a chain, the
-hive wall pays out (10·2^n), the HUD tracks score/time/quota, and the opened
-exit completes the level, tallies the results and starts the next one. It runs
-at the intended 30 Hz in `pcfx-headless` (measured 30.0 ticks/s).
-See [docs/versions/v2.md](docs/versions/v2.md) for scope, deviations and
-evidence; [docs/versions/v1.md](docs/versions/v1.md) for the title screen and
-foundation work.
+**v3 is complete and verified.** On top of the v2 play loop (map, bee
+physics, flowers, pollen followers, hive payout, HUD, exit/results) the world
+now has its other inhabitants: the enemy swarm (escalating over time and in
+`hurry`, scattering your pollen on contact), frogs with a ground tongue on
+level 4, butterflies hatching from cocoons on levels 2-4 (they loot loose
+pollen, steal the grain at the back of your chain, stun you on an empty bump
+and give the grain back if you touch it), and the hummingbird on level 3
+(robbery stun + shove, or it knocks the nectar out of your hands back to its
+flower and sips filled flowers when you are not hauling).
+See [docs/versions/v3.md](docs/versions/v3.md) for scope, deviations,
+performance work and evidence; [docs/versions/v2.md](docs/versions/v2.md) and
+[docs/versions/v1.md](docs/versions/v1.md) for the earlier milestones.
 
-Still to come ([docs/ROADMAP.md](docs/ROADMAP.md)): critters (v3), day summary /
-high scores / attract mode (v4), audio (v5), PC-FX polish and hardware
-validation (v6).
+Still to come ([docs/ROADMAP.md](docs/ROADMAP.md)): day summary / high scores /
+attract mode (v4), audio (v5), PC-FX polish and hardware validation (v6).
 
 ## Repository layout
 
@@ -47,14 +49,18 @@ src/p8_font.h           3x5 font used for text
 src/p8_sin_table.inc    sine table
 src/game.h              public game API (init/update/draw/buttons/debug)
 src/game_internal.h     shared state between game.c and game_draw.c
-src/game.c              game logic (title, play loop, flowers, followers, hive, exit, results)
-src/game_draw.c         drawing (sky system, title, play field, HUD, overlays)
-src/main_pcfx.c         PC-FX platform: KING BG0 4bpp, KRAM bank A/B flip, pad, 30 Hz loop
-src/main_host.c         host harness: scripted buttons, CSV trace, PPM frames
-tests/test_flow.c       white-box host test of the stage/exit/results flow
+src/game.c              game logic (title, play loop, flowers, followers, hive,
+                        exit, results, enemies, frogs, butterflies, hummingbird)
+src/game_draw.c         drawing (sky system, title, play field, critters, HUD, overlays)
+src/main_pcfx.c         PC-FX platform: KING BG0 4bpp, KRAM bank A/B flip,
+                        dirty-row upload, pad, 30 Hz loop
+src/main_host.c         host harness: scripted buttons, CSV trace, PPM frames, --warp
+tests/test_flow.c       white-box host test: stage/exit/results/day flow (35 checks)
+tests/test_critters.c   white-box host test: enemies/frogs/butterflies/hummingbird (59 checks)
 tools/p8_extract.py     .p8 -> C assets
 tools/build.py          build driver: assets | host | test | pcfx | disc | emu | all
-tools/emu/v2_play.txt   emulator input script used for the PC-FX verification
+tools/emu/v2_play.txt   emulator input script for the v2 verification
+tools/emu/v3_play.txt   emulator input script for the v3 verification (burst, collect, deliver)
 Makefile                thin wrapper around tools/build.py
 ```
 
@@ -65,7 +71,7 @@ Prerequisites: Python 3, a host C compiler (Windows: MSYS2 `ucrt64` gcc; Linux:
 
 ```sh
 python tools/build.py host          # build the host harness
-python tools/build.py test          # white-box host test (35 checks)
+python tools/build.py test          # white-box host tests (94 checks)
 python tools/build.py pcfx          # build the V810 program + CD image
 python tools/build.py emu           # boot it in pcfx-headless, save PNG
 ```
@@ -98,6 +104,7 @@ python tools/ppm_to_png.py title.ppm title.png
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v6 and exit criteria |
+| [docs/versions/v3.md](docs/versions/v3.md) | v3: critters, rules, second PC-FX performance pass, evidence |
 | [docs/versions/v2.md](docs/versions/v2.md) | v2: play loop scope, deviations, PC-FX performance work, evidence |
 | [docs/versions/v1.md](docs/versions/v1.md) | v1: what is in, what is not, how it was verified |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | data flow, PC-FX video chain, scaling, frame loop, memory |

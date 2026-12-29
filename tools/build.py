@@ -189,22 +189,25 @@ def cmd_host():
 
 
 def cmd_test():
-    """Build and run the white-box host test (tests/test_flow.c)."""
-    out = BUILD / "host" / f"test_flow{EXE}"
-    out.parent.mkdir(parents=True, exist_ok=True)
+    """Build and run the white-box host tests (tests/test_*.c)."""
+    outdir = BUILD / "host"
+    outdir.mkdir(parents=True, exist_ok=True)
     if not (GEN / "p8_assets.c").exists():
         cmd_assets()
     cc = find_host_cc()
     env = {"PATH": str(Path(cc[0]).parent) + os.pathsep + os.environ.get("PATH", "")}
-    run(cc + [
-        "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",
-        "-I", str(SRC), "-I", str(GEN),
-        "-o", str(out),
-        str(ROOT / "tests" / "test_flow.c"),
-        *[str(SRC / s) for s in GAME_SOURCES],
-        str(GEN / "p8_assets.c"),
-    ], env=env)
-    run([str(out)], env=env)
+    for test in ("test_flow.c", "test_critters.c"):
+        out = outdir / f"{Path(test).stem}{EXE}"
+        run(cc + [
+            "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",
+            "-I", str(SRC), "-I", str(GEN),
+            "-o", str(out),
+            str(ROOT / "tests" / test),
+            *[str(SRC / s) for s in GAME_SOURCES],
+            str(GEN / "p8_assets.c"),
+        ], env=env)
+        print(f"--- {test} ---")
+        run([str(out)], env=env)
 
 
 def pcfx_paths():

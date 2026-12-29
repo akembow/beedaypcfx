@@ -77,7 +77,8 @@ All coordinates are 16.16 and floored, as in PICO-8.
 | `rect(...)` | 4 edges via `plot` | none known |
 | `circfill(x,y,r,c)` | integer radius `flr(r)`; for each row `dx = isqrt(r²-dy²)` | scanline form of a filled circle; PICO-8's exact edge pixels may differ by 1 px for some radii |
 | `circ(x,y,r,c)` | midpoint circle on integer radius | may differ by a pixel from PICO-8 |
-| `line(x0,y0,x1,y1,c)` | integer Bresenham on floored endpoints | may differ by a pixel on steep/shallow diagonals |
+| `line(x0,y0,x1,y1,c)` | integer Bresenham on floored endpoints | may differ by a pixel on steep/shallow diagonals; remembers the end point |
+| `line(x0,y0,c)` (no end point) | `p8_line_chain(x0,y0,c)` | PICO-8 draws to "the end of the last drawn line": used by the frog tongue's second line `line(fx+8, 114, 2)` after `line(fx+8, 113, tx, ty, 8)`. `LINE()` reset form is not implemented. |
 | `spr(n,x,y,w,h,fx,fy)` | `w`×`h` sprites from `n` (sheet row stride 16 sprites), top-left at floor(x,y), colour 0 transparent, optional x/y flip | `palt()` not implemented (colour 0 is always transparent) |
 | `sspr(sx,sy,sw,sh,dx,dy,dw,dh,fx,fy)` | nearest-neighbour stretch, destination top-left floored, `dw`,`dh` floored, colour 0 transparent | good enough for the 8x8→32x32 title art |
 | `map(celx,cely,sx,sy,celw,celh)` | `p8_draw_map` | draws `celw` x `celh` map cells; tile value = sprite index; colour 0 transparent, current draw palette applied per pixel; a tile is one `blit_tile` (fast path when fully on screen). Only the 6-argument form is needed. |

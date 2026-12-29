@@ -9,8 +9,11 @@
 #include "game.h"
 
 #define MAX_FLOWERS   128
-#define MAX_FOLLOWERS 96
+#define MAX_FOLLOWERS 160
 #define MAX_RESULTS   8
+#define MAX_ENEMIES   10
+#define MAX_FROGS     10
+#define MAX_COCOONS   8
 
 #define FLOWER_FRESH 0
 #define FLOWER_SPENT 1
@@ -22,6 +25,9 @@
 #define QUOTA         40
 #define EXIT_TY       12
 #define NECTAR_CREDIT 5
+#define CARRY_LIMIT   8
+#define POLLEN_PER_FLOWER 8
+#define NECTAR_COST   10
 
 /* Lua tables are 1-based in the cartridge; S(s, i) reads Lua element i. */
 #define S(s, i) ((s)[(i) - 1])
@@ -41,9 +47,36 @@ typedef struct {
     int16_t src;        /* source flower key, -1 = none */
     int8_t col;         /* species tile index, -1 = none */
     uint8_t loose;      /* not carried in the bee's chain */
-    uint8_t floating;   /* loose and drifting (burst / scatter) */
-    uint8_t thief;      /* held by a butterfly (v3) */
+    uint8_t floating;   /* loose and drifting (burst / scatter / hum drop) */
+    uint8_t thief;      /* held by a butterfly (steals cannot re-steal) */
+    uint8_t dead;       /* tombstone: slot is free (stable indices) */
 } Follower;
+
+typedef struct {
+    p8fix x, y, y0;
+    p8fix dx, amp, rate, phase;
+} Enemy;
+
+typedef struct {
+    p8fix x, t, l, len, ux, uy;
+    int st;             /* 0 idle, 1 wind-up, 2 tongue out */
+} Frog;
+
+typedef struct {
+    p8fix x, y;
+    int open;           /* 0 = cocoon, 1 = butterfly */
+    p8fix flee, grace, run;
+    int16_t held[CARRY_LIMIT];  /* follower slot indices */
+    int nheld;
+} Cocoon;
+
+typedef struct {
+    p8fix x, y, px, py, cd, sip;
+    int touch;          /* h.touch latch */
+    int fr;             /* facing right (sprite flip) */
+    int tgt;            /* flower index, -1 = none */
+    int has_tgt;
+} Hum;
 
 typedef struct {
     int v;
@@ -62,7 +95,7 @@ typedef struct {
 typedef struct {
     p8fix x, y, dx, dy, kx, xr, yr;
     int w, h;
-    int stun;
+    p8fix stun;
     p8fix moved;
     uint8_t facing_left;
     uint8_t nectar;
@@ -90,6 +123,16 @@ extern Follower followers[MAX_FOLLOWERS];
 extern int nfollowers;
 extern PayPop pay_pop;
 
+extern Enemy enemies[MAX_ENEMIES];
+extern int nenemies;
+extern Frog frogs[MAX_FROGS];
+extern int nfrogs;
+extern Cocoon cocoons[MAX_COCOONS];
+extern int ncocoons;
+extern Hum hum;
+extern int hum_on;
+extern int spawn_flash;
+
 extern int score, score_hi, day, day_nectars, day_max;
 extern int nectars_done, max_nectars, total_pollen, banked;
 extern int exit_open, exit_flash, exit_tx;
@@ -105,6 +148,12 @@ extern int card, hop_grace, jet_held, hit_cd;
 extern int hurry;
 extern p8fix hurry_at;
 extern int adv_lock;
+
+/* apply_day() knobs (line 184), fixed point except e0 */
+extern p8fix dk_, rk_;
+extern int e0_;
+extern p8fix escalate_first, escalate_every, frog_wind, grudge;
+extern p8fix bfly_spd, hum_spd, hum_cd, hum_sipt;
 
 /* ---- helpers shared by logic and drawing ---- */
 p8fix fmul_(p8fix a, p8fix b);

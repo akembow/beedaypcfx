@@ -67,6 +67,9 @@ void p8_rect(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col);
 void p8_circfill(p8fix x, p8fix y, p8fix r, int col);
 void p8_circ(p8fix x, p8fix y, p8fix r, int col);
 void p8_line(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col);
+/* PICO-8 line(x0, y0, col) with the end point omitted: draws from (x0,y0) to
+ * the end of the last p8_line() call (chained lines). */
+void p8_line_chain(p8fix x0, p8fix y0, int col);
 
 /* Sprites: `n` is a PICO-8 sprite index, `w`/`h` are in sprites (8 px). */
 void p8_spr(int n, p8fix x, p8fix y, int w, int h, int flip_x, int flip_y);
