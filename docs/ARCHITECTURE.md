@@ -135,7 +135,10 @@ met 30 Hz:
   row two 32-bit pixel words + two opacity-mask words; identity-palette
   `blit_tile` does `dst = (dst & ~mask) | (pix & mask)` for both words (the
   `pal_dirty` flag in `p8_pal`/`p8_pal_reset` switches to the per-pixel
-  palette path only while a draw palette remap is active).
+  palette path only while a draw palette remap is active). The word blend
+  requires `(dx0 & 3) == 0` — the V810 traps/wraps unaligned word stores;
+  tiles at `-cam_x + 8*cx` are unaligned whenever `cam_x % 4 != 0` and take
+  the byte path instead (v3.0.2 fix).
 - **Dirty-row upload** in `main_pcfx.c`: a `shadow[128x128]` copy of the last
   uploaded frame; rows whose 32 words did not change are skipped (both KRAM
   pages are in sync, so a skipped row is already correct in the other page).

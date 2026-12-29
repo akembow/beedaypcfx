@@ -110,7 +110,11 @@ static void blit_tile(int n, int dx0, int dy0)
     if (dx0 <= -8 || dx0 >= P8_SCREEN_W) return;
     if (dy0 <= -8 || dy0 >= P8_SCREEN_H) return;
     if (dx0 >= 0 && dx0 <= P8_SCREEN_W - 8 && dy0 >= 0 && dy0 <= P8_SCREEN_H - 8) {
-        if (!pal_dirty) {
+        /* The baked word blend writes 32-bit values to &p8_screen[row+dx0],
+         * which the V810 only accepts when dx0 is word-aligned. Map tiles sit
+         * at -cam_x + 8*cx, so dx0 % 4 follows cam_x % 4: every other camera
+         * position is unaligned and must take the byte path. */
+        if (!pal_dirty && (dx0 & 3) == 0) {
             int n8 = n & 255;
             for (y = 0; y < 8; y++) {
                 const uint32_t *px = bake_px[n8][y];

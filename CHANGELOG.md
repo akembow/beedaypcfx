@@ -5,6 +5,30 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v3.0.2 — 2026-12-29 — Fix: unaligned tile writes (missing ground/tile columns on PC-FX)
+
+Bug fix only; scope unchanged from v3.0.0/v3.0.1.
+
+### Fixed
+- **Gaps / flashing missing columns in the ground and platform tiles at the
+  right side of the picture** on the PC-FX emulator. The v3 baked-sprite fast
+  path in `blit_tile()` blended a tile row with two 32-bit word stores at
+  `&p8_screen[row + dx0]`, which the V810 only accepts when `dx0` is
+  word-aligned. Map tiles are drawn at `dx0 = -cam_x + 8*cx`, so alignment
+  follows `cam_x % 4`: as the camera moved in whole pixels, every other
+  position had `cam_x % 4 == 2`, making every map tile write unaligned — the
+  V810 wraps an unaligned word store, corrupting tile columns (most visibly
+  the wide ground strips). Host/x86 builds tolerate unaligned stores, so the
+  host harness and tests never saw it.
+  `blit_tile()` now takes the word fast path only when `(dx0 & 3) == 0` and
+  falls back to the byte path otherwise (the fast path still applies for
+  sprites that sit on aligned x, and whenever `cam_x % 4 == 0`).
+- Verified on `pcfx-headless`: emulator frame at `cam_x = 158` (mod 4 = 2,
+  the broken alignment, field 400 of `tools/emu/v3_play.txt`) now shows
+  continuous platforms and ground to the right edge, matching the host
+  render; field-pair equality still 6/6 identical; tests 94/94; rates
+  unchanged.
+
 ## v3.0.1 — 2026-12-29 — Fix: double-buffer flicker (stale rows)
 
 Bug fix only; gameplay and scope unchanged from v3.0.0.
