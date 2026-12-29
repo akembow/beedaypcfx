@@ -73,21 +73,24 @@ static void king_reg16(u16 reg, u16 value)
         : : [reg] "r" (reg), [value] "r" (value));
 }
 
-/* Shadow of the last uploaded frame (both KRAM pages are always kept in sync;
- * a row that did not change since the previous tick is already correct in
- * both pages and its upload is skipped). */
+/* One shadow per KRAM page: shadow[p] is what page p currently holds.
+ * With double buffering a row that changed one tick ago is only in the page
+ * that was just flipped to; the other page still has the older row. Comparing
+ * against the shadow of the page being written (not against the previous
+ * frame) is what keeps skipped rows correct across the flip. */
 typedef uint32_t u32_alias __attribute__((may_alias));
-static uint8_t shadow[SRC_W * SRC_H] __attribute__((aligned(4)));
+static uint8_t shadow[2][SRC_W * SRC_H] __attribute__((aligned(4)));
 
-/* Upload the 128x128 screen to a KRAM page as 4bpp pixels. incremental=0
- * uploads every row and seeds the shadow; incremental=1 only uploads rows
- * whose bytes differ from the shadow. */
-static void upload_screen(u32 base, int incremental)
+/* Upload the 128x128 screen to KRAM page `page` (base address) as 4bpp pixels.
+ * incremental=0 uploads every row and seeds that page's shadow; incremental=1
+ * only uploads rows whose bytes differ from what that page already holds. */
+static void upload_screen(u32 base, int page, int incremental)
 {
     unsigned y, x;
+    uint8_t *shbase = shadow[page];
     for (y = 0; y < SRC_H; y++) {
         const u32_alias *src = (const u32_alias *)&p8_screen[y * SRC_W];
-        u32_alias *sh = (u32_alias *)&shadow[y * SRC_W];
+        u32_alias *sh = (u32_alias *)&shbase[y * SRC_W];
         int changed = !incremental;
         if (!changed) {
             for (x = 0; x < SRC_W / 4; x++)
@@ -207,8 +210,8 @@ int main(void)
     u16 microprogram[16];
     unsigned i;
     unsigned field = 0;
-    u32 front = PAGE0_BASE;
-    u32 pending = 0;
+    int front_page = 0;
+    int pending_page = 0;
     int flip_pending = 0;
 
     king_init();
@@ -257,8 +260,8 @@ int main(void)
 
     /* First frame into both pages, shown on page 0. */
     game_draw();
-    upload_screen(PAGE0_BASE, 0);
-    upload_screen(PAGE1_BASE, 0);
+    upload_screen(PAGE0_BASE, 0, 0);
+    upload_screen(PAGE1_BASE, 1, 0);
     flip_to(PAGE0_BASE);
 
     /* Loop: 60 Hz field pace, 30 Hz game tick. Each finished frame is
@@ -266,16 +269,16 @@ int main(void)
     for (;;) {
         wait_frame();
         if (flip_pending) {
-            front = pending;
-            flip_to(front);
+            front_page = pending_page;
+            flip_to(front_page ? PAGE1_BASE : PAGE0_BASE);
             flip_pending = 0;
         }
         if ((field & 1u) == 0u) {
             game_set_buttons(read_buttons());
             game_update();
             game_draw();
-            pending = (front == PAGE0_BASE) ? PAGE1_BASE : PAGE0_BASE;
-            upload_screen(pending, 1);
+            pending_page = front_page ^ 1;
+            upload_screen(pending_page ? PAGE1_BASE : PAGE0_BASE, pending_page, 1);
             flip_pending = 1;
         }
         field++;

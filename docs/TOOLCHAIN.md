@@ -321,6 +321,12 @@ pcfx-headless --pcfx --frames 2600 --commands tools/emu/v2_play.txt --dump ram r
 If work per tick exceeds one 60 Hz field the loop silently drops to 20 Hz
 (period 3 fields) before reaching 15 Hz (period 4).
 
+Double-buffer regression check (v3.0.1): `python tools/emu/field_pairs.py
+251 291 301 521 541 561` renders fields F and F+1 for each pair and reports
+differing pixels; every game frame is shown on two consecutive fields, so a
+correct build gives `0 differing pixels` for each pair in the fast parts of
+the `v3_play.txt` script.
+
 Notes from v3: with the HLE BIOS the program starts almost immediately
 (frames ~0-20), so scripts can press confirm early (e.g. `50 B`); the game
 tick phase was found to be `play tick t = field 56 + 2*(t-5)` for a confirm

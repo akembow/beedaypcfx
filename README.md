@@ -16,9 +16,11 @@ built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
 (v1/v2 captures are still in `docs/images/`.)
 
-## Status: v3 — Critters and rules
+## Status: v3 — Critters and rules (v3.0.1)
 
-**v3 is complete and verified.** On top of the v2 play loop (map, bee
+**v3 is complete and verified.** (v3.0.1 fixes a PC-FX double-buffer flicker
+from the v3.0.0 dirty-row upload — see the fix note in
+[docs/versions/v3.md](docs/versions/v3.md).) On top of the v2 play loop (map, bee
 physics, flowers, pollen followers, hive payout, HUD, exit/results) the world
 now has its other inhabitants: the enemy swarm (escalating over time and in
 `hurry`, scattering your pollen on contact), frogs with a ground tongue on
@@ -61,6 +63,7 @@ tools/p8_extract.py     .p8 -> C assets
 tools/build.py          build driver: assets | host | test | pcfx | disc | emu | all
 tools/emu/v2_play.txt   emulator input script for the v2 verification
 tools/emu/v3_play.txt   emulator input script for the v3 verification (burst, collect, deliver)
+tools/emu/field_pairs.py  double-buffer check: consecutive fields of one game tick must match
 Makefile                thin wrapper around tools/build.py
 ```
 

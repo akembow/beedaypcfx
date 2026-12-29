@@ -5,6 +5,28 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v3.0.1 — 2026-12-29 — Fix: double-buffer flicker (stale rows)
+
+Bug fix only; gameplay and scope unchanged from v3.0.0.
+
+### Fixed
+- **Glitchy / "interlaced" display while moving or hovering** in the PC-FX
+  emulator. The v3 dirty-row upload compared the screen against the single
+  shadow of the *previous frame*, but with double buffering the two KRAM pages
+  are one tick apart: a row that changed at tick N (uploaded only to the
+  hidden page) was skipped at tick N+1 (unchanged since N) and the flip then
+  pointed at the *other* page, which still held the older row. Rows that
+  changed on alternate ticks (bee bob, pollen, cloud edges, enemy edges)
+  therefore flickered between two versions every field.
+  `main_pcfx.c` now keeps **one shadow per KRAM page** (`shadow[2]` = what
+  each page currently holds) and compares against the shadow of the page
+  being written, so a skipped row is by definition already in that page.
+- Verified with `tools/emu/field_pairs.py`: consecutive emulator fields of
+  the same 30 Hz game tick are now pixel-identical (0 differing pixels across
+  pairs 251/252, 291/292, 301/302, 521/522, 541/542, 561/562 in the scripted
+  v3 run; previously these showed stale-row differences). Rates unchanged:
+  title 30.0 ticks/s, idle play 30.0, scripted flight 29.4-29.8.
+
 ## v3.0.0 — 2026-12-29 — Critters and rules
 
 Enemies, frogs, butterflies/cocoons and the hummingbird, plus a second PC-FX
