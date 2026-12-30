@@ -124,9 +124,9 @@ wait_frame()  -> if flip pending: flip_to(pending page, layout): rewrite BG0
 | Region | v7 use |
 |---|---|
 | main RAM (2 MB) | `.text/.rodata` (`p8_gfx` 8 KB, `p8_levels` 8 KB, `lv_sky`, tables, 3×5 + 5×7 fonts, sin table, strings, dither/block pattern tables); `.bss`: `p8_screen` 8 KB, `hires_screen` 30 KB (256×240), `hi_scene_buf` 30 KB, `hi_day_bg` 30 KB, `hi_mac_bands` 78 KB (14 mascot strips, 10× bee), `hi_prompt_buf` 4 KB, `play_bg` 8 KB, `s_px` 16 KB, `bake_px`+`bake_msk` 32 KB, `s_sqrt` 4 KB, `shadow[2]` 16 KB, `p8_map` 4 KB (128×32), flowers, followers (160 slots), critter state, runtime tables |
-| `__end` | `0x5ba00` (≈366 KB used) — stack top `0x200000` (≈1.6 MB free) |
+| `__end` | `0x5bc80` (≈367 KB used) — stack top `0x200000` (≈1.6 MB free) |
 | KRAM | play BG0 pages: 0x00000..0x00FFF words (bank A), 0x20000..0x20FFF (bank B); hi-res pages: 0x04000..0x07BFF words (bank A), 0x24000..0x27BFF (bank B) |
-| disc | boot binary 83,252 bytes (v7.1), track 1 audio lead 427 sectors |
+| disc | boot binary 83,892 bytes (v7.2), track 1 audio lead 427 sectors |
 
 ## Audio (v5)
 

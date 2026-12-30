@@ -77,6 +77,8 @@ void p8_line_chain(p8fix x0, p8fix y0, int col);
 
 /* Sprites: `n` is a PICO-8 sprite index, `w`/`h` are in sprites (8 px). */
 void p8_spr(int n, p8fix x, p8fix y, int w, int h, int flip_x, int flip_y);
+/* Pixel from the expanded sheet after p8_init() (includes v7.2 bee art). */
+uint8_t p8_sheet_px(int x, int y);
 /* Stretch a sprite-sheet rectangle (pixel coordinates) to dw x dh pixels. */
 void p8_sspr(int sx, int sy, int sw, int sh,
              p8fix dx, p8fix dy, p8fix dw, p8fix dh,

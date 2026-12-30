@@ -2,6 +2,7 @@
 #include "p8.h"
 #include "p8_font.h"
 #include "p8_assets.h"
+#include "p8_bee_art.h"
 
 #include <string.h>
 
@@ -239,6 +240,19 @@ void p8_init(void)
             for (x = 0; x < P8_GFX_W; x++)
                 s_px[i * P8_GFX_W + x] = p8_gfx_pixel(x, i);
         }
+        /* v7.2: upgraded bee sprites 16..25 over the expanded sheet (the
+         * cart's sheet asset is untouched; bake_* is built from s_px below,
+         * and hires hi_spr reads the sheet through p8_sheet_px). */
+        {
+            int k, y, x;
+            for (k = 0; k < 10; k++) {
+                int n = 16 + k;
+                int bx = (n & 15) * 8, by = (n >> 4) * 8;
+                for (y = 0; y < 8; y++)
+                    for (x = 0; x < 8; x++)
+                        s_px[((by + y) << 7) + bx + x] = p8_bee_art[k][y][x];
+            }
+        }
         /* baked sprites (identity palette) */
         {
             int n;
@@ -442,6 +456,13 @@ static void blit_sheet_pixel(int sx, int sy, int dx, int dy, int flip_x, int fli
     c = p8_gfx_pixel(sx, sy);
     if (c == 0) return;                     /* PICO-8 default: colour 0 transparent */
     px_set(dx, dy, map_colour(c));
+}
+
+/* Pixel from the expanded sheet (after p8_init): used by the hi-res canvas
+ * sprite blitter so the title/day bee shows the same upgraded art. */
+uint8_t p8_sheet_px(int x, int y)
+{
+    return s_px[((unsigned)y & 127u) * P8_GFX_W + ((unsigned)x & 127u)];
 }
 
 void p8_spr(int n, p8fix x, p8fix y, int w, int h, int flip_x, int flip_y)

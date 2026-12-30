@@ -3,7 +3,7 @@
  * shifts (nibble/word assembly uses multiplies and constant selects). */
 #include "hires.h"
 #include "hires_font.h"
-#include "p8_assets.h"
+#include "p8.h"
 
 #include <string.h>
 
@@ -363,7 +363,7 @@ void hi_spr(int n, int x, int y, int scale, int outline)
     if (outline >= 0) {
         for (gy = 0; gy < 8; gy++) {
             for (gx = 0; gx < 8; gx++) {
-                if (p8_gfx_pixel(sx + gx, sy + gy) == 0) continue;
+                if (p8_sheet_px(sx + gx, sy + gy) == 0) continue;
                 hi_fill(x + gx * scale - 1, y + gy * scale - 1,
                         x + gx * scale + scale, y + gy * scale + scale, outline);
             }
@@ -371,7 +371,7 @@ void hi_spr(int n, int x, int y, int scale, int outline)
     }
     for (gy = 0; gy < 8; gy++) {
         for (gx = 0; gx < 8; gx++) {
-            int col = p8_gfx_pixel(sx + gx, sy + gy);
+            int col = p8_sheet_px(sx + gx, sy + gy);
             if (col == 0) continue;
             if (scale == 1) hi_px(x + gx, y + gy, col);
             else hi_fill(x + gx * scale, y + gy * scale,

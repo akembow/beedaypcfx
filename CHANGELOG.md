@@ -5,6 +5,32 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v7.2.0 — 2026-12-30 — In-game bee sprite upgrade
+
+Details and old-vs-new comparison: [docs/versions/v7.2.md](docs/versions/v7.2.md).
+
+### Changed (bee sprites 16..25; same 8x8 grid and PICO-8 palette)
+- **Hand-redrawn bee** (`src/p8_bee_art.h`): rounder corners, blue eyes
+  inset behind a 1 px grey rim, rounded head bottom-right, an orange (9)
+  shade row under the yellow stripes, symmetric outward feet, and a fuller
+  rounded white wing with a light-grey (6) shade band. Idle / run / fly
+  frames for both facings (left-facing ones mirrored).
+- **Applied in `p8_init`** over the expanded `s_px` sheet (before `bake_*`
+  is built); the generated cart sheet asset is untouched. New
+  `p8_sheet_px()` lets the hi-res canvas (`hi_spr`) use the upgraded art,
+  so the play-field bee, the attract banner, the title mascot and the day
+  summary bee all match.
+- Hitboxes, physics, animation timing and palette unchanged.
+
+### Verified
+- Tests 133/133; host play frame differs from the v6 baseline only inside
+  the bee's 8x8 cell (18 px, bbox x 64..71, y 111..119).
+- Title 30.0 ticks/s (`title_t` 0.233 -> 4.234 over fields 60->300),
+  scripted play 30.01 ticks/s; `field_pairs` 7/7 identical on the title at
+  the new odd-field phase; emulator title + play captures in
+  `docs/images/v7_pcfx_title.png` / `v7_pcfx_play.png`.
+- Binary 83,892 bytes; `__end = 0x5bc80`.
+
 ## v7.1.0 — 2026-12-30 — Title art tweaks: flat yellow logo, double-size bee
 
 Details: [docs/versions/v7.1.md](docs/versions/v7.1.md).

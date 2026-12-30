@@ -10,9 +10,9 @@ in `src/`, built for the PC-FX by a V810 LLVM toolchain, and verified without
 hardware by (a) running the same C game code on a host harness and (b) booting the
 built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
-| v7 host: hi-res title (dawn) | v7 PC-FX emulator: native 256×240 title | v7 host: day summary |
-|---|---|---|
-| ![title](docs/images/v7_title_level1.png) | ![pcfx title](docs/images/v7_pcfx_title.png) | ![day](docs/images/v7_day.png) |
+| v7 host: hi-res title (dawn) | v7 PC-FX emulator: native 256×240 title | v7 host: day summary | v7 bee upgrade |
+|---|---|---|---|
+| ![title](docs/images/v7_title_level1.png) | ![pcfx title](docs/images/v7_pcfx_title.png) | ![day](docs/images/v7_day.png) | ![bee](docs/images/v7_bee_upgrade.png) |
 
 More v7 captures: `docs/images/v7_title_level2..4.png` (noon/dusk/night),
 `v7_entry.png` (name entry), `v7_high_scores.png` (title table). Older
@@ -144,6 +144,7 @@ python tools/ppm_to_png.py title.ppm title.png
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v7 and exit criteria |
 | [docs/versions/v7.md](docs/versions/v7.md) | v7: native 256×240 title/entry/day, 5×7 font, 16-colour shading, dual BG0 layout, incremental redraw + dirty-row upload, rates |
 | [docs/versions/v7.1.md](docs/versions/v7.1.md) | v7.1: flat-yellow logo, double-size (10×) bee mascot, prompt moved lower, pre-built mascot strips |
+| [docs/versions/v7.2.md](docs/versions/v7.2.md) | v7.2: redrawn in-game bee sprites (rounder corners, orange shade row, fuller wing), applied to play/title/day |
 | [docs/versions/v6.md](docs/versions/v6.md) | v6: packed framebuffer, unaligned tile path, play background cache, rates |
 | [docs/versions/v5.md](docs/versions/v5.md) | v5: audio engine, PSG output, approximations, evidence |
 | [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |

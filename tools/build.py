@@ -285,7 +285,7 @@ def cmd_disc(toolkit=None):
         "maker homebrew\n"
         "makerid HBR\n"
         "country 1\n"
-        "version 258\n"
+        "version 259\n"
         "date 20261230\n"
         f"track1audio {warning}\n"
         "cddadir -\n",
