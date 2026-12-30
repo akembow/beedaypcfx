@@ -22,9 +22,9 @@ v1–v6 captures are still in `docs/images/`.
 
 **v7 is complete and verified.** The title, name-entry and day-summary
 screens are drawn natively at **256×240** in the 16-colour PICO-8 palette
-with a new 5×7 font, bold chunky outlined lettering, a honey-gradient
-`bee day` logo, dithered sky gradients, shaded clouds and hills, and a
-chunky outlined bee mascot; the day honey-run animation is the cart's at 2×.
+with a new 5×7 font, bold chunky outlined lettering, a flat-yellow `bee day`
+logo, dithered sky gradients, shaded clouds and hills, and a big outlined bee
+mascot (10×, 80 px); the day honey-run animation is the cart's at 2×.
 The play field keeps the 128×128 path. BG0 switches between the 1:1
 256×240 layout and the affine-stretched play layout per screen. A scene
 cache, per-band incremental redraw and dirty-row KRAM uploads keep every
@@ -143,6 +143,7 @@ python tools/ppm_to_png.py title.ppm title.png
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v7 and exit criteria |
 | [docs/versions/v7.md](docs/versions/v7.md) | v7: native 256×240 title/entry/day, 5×7 font, 16-colour shading, dual BG0 layout, incremental redraw + dirty-row upload, rates |
+| [docs/versions/v7.1.md](docs/versions/v7.1.md) | v7.1: flat-yellow logo, double-size (10×) bee mascot, prompt moved lower, pre-built mascot strips |
 | [docs/versions/v6.md](docs/versions/v6.md) | v6: packed framebuffer, unaligned tile path, play background cache, rates |
 | [docs/versions/v5.md](docs/versions/v5.md) | v5: audio engine, PSG output, approximations, evidence |
 | [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |

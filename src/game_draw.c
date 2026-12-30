@@ -256,8 +256,8 @@ static void hi_copy_words(uint16_t *dst, const uint16_t *src, int words)
 static uint16_t hi_scene_buf[HIRES_WORDS] __attribute__((aligned(4)));
 static int hi_scene_valid, hi_scene_lvl;
 static p8fix hi_scene_cam;
-#define HPROMPT_Y0 190
-#define HPROMPT_ROWS 31
+#define HPROMPT_Y0 206
+#define HPROMPT_ROWS 27
 static uint16_t hi_prompt_buf[HPROMPT_ROWS * HIRES_WORDS_PER_ROW] __attribute__((aligned(4)));
 
 /* Per-screen draw memos (incremental redraw; reset by hi_screens_reset when
@@ -297,7 +297,7 @@ static void hi_scene_use(void)
         int r;
         hi_scene(game_lvl);
         hi_copy_words(hi_scene_buf, hires_screen, HIRES_WORDS);
-        hi_mid_o("press button to start", 196, 7, 0, 2);
+        hi_mid_o("press button to start", 208, 7, 0, 2);
         for (r = 0; r < HPROMPT_ROWS; r++)
             hi_copy_words(&hi_prompt_buf[r * HIRES_WORDS_PER_ROW],
                           &hires_screen[(HPROMPT_Y0 + r) * HIRES_WORDS_PER_ROW],
@@ -326,9 +326,9 @@ static void hi_prompt_set(int on)
     hi_mark(HPROMPT_Y0, HPROMPT_Y0 + HPROMPT_ROWS - 1);
 }
 
-/* One 4x-scale glyph drawn with hi_blk4 (word-exact 4x4 blocks): either a
- * single colour (rowcol == 0) or the honey gradient of the logo. */
-static void hi_glyph4(unsigned char ch, int x, int y, int c, const uint8_t *rowcol)
+/* One 4x-scale glyph drawn with hi_blk4 (word-exact 4x4 blocks), single
+ * colour (v7.1: the logo uses a flat yellow fill, no row gradient). */
+static void hi_glyph4(unsigned char ch, int x, int y, int c)
 {
     static const uint8_t bitcol[5] = { 16, 8, 4, 2, 1 };
     const uint8_t *gp;
@@ -337,34 +337,30 @@ static void hi_glyph4(unsigned char ch, int x, int y, int c, const uint8_t *rowc
     gp = hi_font[ch - HI_FONT_FIRST];
     for (gy = 0; gy < HI_FONT_ROWS; gy++) {
         unsigned bits = gp[gy];
-        int col;
         if (!bits) continue;
-        col = rowcol ? rowcol[gy] : c;
-        if (rowcol && !col) continue;
         for (gx = 0; gx < 5; gx++)
-            if (bits & bitcol[gx]) hi_blk4(x + gx * 4, y + gy * 4, col);
+            if (bits & bitcol[gx]) hi_blk4(x + gx * 4, y + gy * 4, c);
     }
 }
 
 #define HLOGO_Y0 18
 #define HLOGO_Y1 64
 #define HMAC_Y0  84
-#define HMAC_Y1  165
+#define HMAC_Y1  199
 
 static int hi_logo_y(void)
 {
     return 24 + p8_flr(fmul_(p8_sin(fmul_(title_t, P8_F(0.35))), P8_F(3)));
 }
 
-/* Bold chunky "BEE DAY" logo: honey-gradient face, 2 px black outline and a
- * plum drop shadow, with the cart's gentle sine bob. Each letter is drawn at
- * scale 4 (20x28 ink, 24 px advance); x is a multiple of 4 so hi_blk4's
+/* Bold chunky "BEE DAY" logo: flat yellow (10) face, 2 px black outline and
+ * a plum drop shadow, with the cart's gentle sine bob. Each letter is drawn
+ * at scale 4 (20x28 ink, 24 px advance); x is a multiple of 4 so hi_blk4's
  * aligned / offset-2 word stores cover the face, shadow (+4,+5) and outline
  * (+-2) without clipping. */
 static void hi_logo_draw(int y)
 {
     static const char title[] = "bee day";
-    static const uint8_t rowcol[8] = { 10, 10, 10, 10, 9, 9, 4, 4 };
     static const int8_t o8x[8] = { -2, 2, 0, 0, -2, 2, -2, 2 };
     static const int8_t o8y[8] = { 0, 0, -2, 2, -2, -2, 2, 2 };
     int i, k;
@@ -372,10 +368,10 @@ static void hi_logo_draw(int y)
         int x = 48 + i * 24;
         unsigned char ch = (unsigned char)title[i];
         if (ch == ' ') continue;
-        hi_glyph4(ch, x + 4, y + 5, 2, 0);          /* plum drop shadow */
+        hi_glyph4(ch, x + 4, y + 5, 2);             /* plum drop shadow */
         for (k = 0; k < 8; k++)                     /* 2 px black ring */
-            hi_glyph4(ch, x + o8x[k], y + o8y[k], 0, 0);
-        hi_glyph4(ch, x, y, 0, rowcol);             /* honey gradient face */
+            hi_glyph4(ch, x + o8x[k], y + o8y[k], 0);
+        hi_glyph4(ch, x, y, 10);                    /* flat yellow face */
     }
 }
 
@@ -383,36 +379,55 @@ static void hi_logo_draw(int y)
  * black outline so it reads as chunky pixel art like the logo. */
 static int hi_mascot_by(void)
 {
-    return 120 + p8_flr(fmul_(p8_sin(fmul_(title_t, P8_F(0.4))), P8_F(3)));
+    return 116 + p8_flr(fmul_(p8_sin(fmul_(title_t, P8_F(0.4))), P8_F(3)));
 }
 
 /* Mascot band cache: 7 bob positions (by 117..123) x 2 wing frames = 14
- * states. Each state's strip (rows 84..165, x 104..151, 12 words wide, word
- * index 26 is even so u32-aligned) is rendered over the clean scene the first
- * time it is needed; later changes just copy 984 words into the canvas. */
-#define HMAC_X0   104
-#define HMAC_XW   12
+ * states (by 113..119). v7.1: sprites at 10x (80 px body, 50 px wing ink),
+ * drawn at x = 88, rows 84..199; the strip spans x 80..175 (24 words, word
+ * index 20 even so u32-aligned) to include the 1 px outline that spills past
+ * the 80 px cell, 116 rows; rendered over the clean scene the first time it
+ * is needed, later changes copy the strip into the canvas. */
+#define HMAC_X0   80
+#define HMAC_XW   24
 #define HMAC_WORD (HMAC_X0 / 4)
 #define HMAC_H    (HMAC_Y1 - HMAC_Y0 + 1)
 static uint16_t hi_mac_bands[14][HMAC_H * HMAC_XW] __attribute__((aligned(4)));
 
+static void hi_mascot_build(int st)
+{
+    int by = 113 + st / 2;
+    int wf = st & 1;
+    int r;
+    for (r = 0; r < HMAC_H; r++)            /* start from the clean scene */
+        hi_copy_words(&hires_screen[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
+                      &hi_scene_buf[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
+                      HMAC_XW);
+    hi_spr(16 + wf, 88, by - 76, 10, 0);
+    hi_spr(20, 88, by, 10, 0);
+    for (r = 0; r < HMAC_H; r++)
+        hi_copy_words(&hi_mac_bands[st][r * HMAC_XW],
+                      &hires_screen[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
+                      HMAC_XW);
+    hi_mac_valid |= 1u << st;
+}
+
+/* Render all 14 mascot strips once during the title full redraw (the canvas
+ * holds the clean scene then), so no animation tick has to pay for a build. */
+static void hi_mascot_prebuild(void)
+{
+    int st;
+    for (st = 0; st < 14; st++)
+        if (!(hi_mac_valid & (1u << st))) hi_mascot_build(st);
+}
+
 static void hi_mascot_set(int by, int wf)
 {
-    int st = (by - 117) * 2 + wf;
+    int st = (by - 113) * 2 + wf;
     int r;
     if (st < 0 || st > 13) st = 0;
     if (!(hi_mac_valid & (1u << st))) {
-        for (r = 0; r < HMAC_H; r++)        /* start from the clean scene */
-            hi_copy_words(&hires_screen[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
-                          &hi_scene_buf[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
-                          HMAC_XW);
-        hi_spr(16 + wf, 108, by - 30, 5, 0);
-        hi_spr(20, 108, by, 5, 0);
-        for (r = 0; r < HMAC_H; r++)
-            hi_copy_words(&hi_mac_bands[st][r * HMAC_XW],
-                          &hires_screen[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
-                          HMAC_XW);
-        hi_mac_valid |= 1u << st;
+        hi_mascot_build(st);
     } else {
         for (r = 0; r < HMAC_H; r++)
             hi_copy_words(&hires_screen[(HMAC_Y0 + r) * HIRES_WORDS_PER_ROW + HMAC_WORD],
@@ -493,6 +508,7 @@ void draw_title(void)
             hi_scene_use();
             title_lvl = lvl;
             title_cam = cam_x;
+            hi_mascot_prebuild();
             hi_mascot_set(by, wf);
             hi_logo_draw(ly);
             title_mac_by = by;

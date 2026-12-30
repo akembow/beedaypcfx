@@ -5,6 +5,30 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v7.1.0 — 2026-12-30 — Title art tweaks: flat yellow logo, double-size bee
+
+Details: [docs/versions/v7.1.md](docs/versions/v7.1.md).
+
+### Changed (title/entry/day art; same architecture as v7.0)
+- **Logo face is flat yellow (10)** with the same 2 px black ring and plum
+  drop shadow (removed the yellow → orange → brown per-row honey gradient).
+- **Mascot at 10×** (80 px; was 5× / 40 px) with the same 1 px black outline,
+  same bob (±3 px around by=116) and wing frames; wing placed on the bee's
+  back as in the cart (y = body_y − 76). Occupies x 88..167, rows 86..199.
+- **Mascot strip cache** enlarged: 14 states × 116 rows × 24 words (x 80..175,
+  covering the outline spill), 78 KB; all 14 strips are pre-built during the
+  title full redraw (`hi_mascot_prebuild`) so animation ticks stay under one
+  field.
+- **Prompt moved to y = 208** (strip rows 206..232) to clear the taller bee;
+  high-score table uses the same position.
+
+### Verified
+- Title 30.0 ticks/s (`title_t` 0.233 → 4.234 over fields 60→300 = 120 ticks
+  in 4.0 s; 1.234 → 4.901 over 220 fields = 110 ticks), scripted play 30.01
+  ticks/s; `field_pairs` 3/3 identical on the title; play host frames
+  byte-identical to v6; tests 133/133; binary 83,252 bytes,
+  `__end = 0x5ba00`. Captures regenerated in `docs/images/v7_*.png`.
+
 ## v7.0.0 — 2026-12-30 — Graphics: native 256×240 screens, chunky lettering
 
 Details, captures and measurements: [docs/versions/v7.md](docs/versions/v7.md).
