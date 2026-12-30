@@ -21,7 +21,14 @@ specification; each item says how it is handled here.
 
 ## Screen and colour
 
-- 128x128, 16 colours, one byte per pixel in `p8_screen[]`, values 0..15.
+- 128x128, 16 colours, one byte per pixel in `p8_screen[]`, values 0..15
+  (v6: stored packed 4bpp, 4 px per 16-bit word, for the play field).
+- **v7 hi-res screens**: the title, name-entry and day-summary screens are
+  drawn natively at 256x240 in a separate 4bpp canvas (`hires_screen[]`,
+  `src/hires.c`) with the same 16-colour PICO-8 palette, ordered-dither
+  gradients, shaded art and a 5x7 native font (`src/hires_font.h`). Layouts,
+  lettering and shading are new port art rather than the cart's 128x128
+  pixels scaled up; the play field is unchanged (128x128).
 - Palette: PICO-8's standard 16 colours. On the PC-FX they are converted to
   HuC6261 Y8U4V4 via the toolkit's `rgb_to_yuv.py` (approximate, slightly
   different hues from an RGB display).
@@ -99,9 +106,12 @@ Notes on v2 usage:
 
 ## Text (`print`)
 
-- The port uses its **own 3x5 font** in a 4x6 cell (`src/p8_font.h`, ASCII
-  32..126 plus a descender row). It is not PICO-8's glyph bitmap; letter
-  shapes differ, the 4 px advance and the wide/tall geometry match.
+- The play field uses the port's **own 3x5 font** in a 4x6 cell
+  (`src/p8_font.h`, ASCII 32..126 plus a descender row). It is not PICO-8's
+  glyph bitmap; letter shapes differ, the 4 px advance and the wide/tall
+  geometry match. (v7: the hi-res title/entry/day screens use a separate
+  native 5x7 font, `src/hires_font.h`, 6 px advance, drawn at scale 1/2/4
+  with outlined variants — not PICO-8's glyphs either.)
 - P8SCII control codes used by the cart: `^w` (wide: glyph 2x horizontally,
   advance 8 px) and `^t` (tall: glyph 2x vertically, 12 px line height).
   In the C sources they are written as `'^'` followed by the letter, e.g.

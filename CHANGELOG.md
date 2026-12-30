@@ -5,6 +5,54 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v7.0.0 — 2026-12-30 — Graphics: native 256×240 screens, chunky lettering
+
+Details, captures and measurements: [docs/versions/v7.md](docs/versions/v7.md).
+
+### Added
+- **Native hi-res canvas** (`src/hires.h/.c`): 256×240 4bpp screen
+  (`hires_screen[]`, 64 words/row, 240 rows) in the BG0 word format, with
+  fast small-block fills, `hi_blk4` 4×4 blocks, clipped circle/ring spans,
+  lines, ordered-dither fills/bands (4×4 Bayer), outlined text helpers and
+  scaled outlined cart sprites. Dirty-row API (`hi_mark`/`hi_dirty_reset`).
+- **Native 5×7 font** (`src/hires_font.h`, 5×8 cell incl. descenders, 6 px
+  advance, ASCII 32..126). Scale 1 for hints, scale 2 for bold UI text,
+  scale 4 honey-gradient logo (yellow 10 → orange 9 → brown 4) with a 2 px
+  black ring and plum drop shadow.
+- **Hi-res title / name entry / day summary** (`src/game_draw.c`): dithered
+  per-level sky gradients, chunky stars, shaded clouds (shadow + body +
+  highlight), shaded hills (rim crescent in a per-level highlight colour),
+  textured grass/soil ground, 5× outlined wing-flapping mascot, bold logo
+  with sine bob, outlined prompt, high-score table, framed entry panel with
+  big 4× letters and blinking underline, night-framed day panel with stats
+  and the cart's honey-run animation at 2×.
+- **PC-FX dual layout** (`src/main_pcfx.c`): hi-res pages at `0x04000`
+  (bank A) / `0x24000` (bank B) with `A = D = 0x0100` and BG0 size 256
+  (1:1, 256×240), switched in vblank against the 128×128 affine play
+  layout (`A=0x80`, `D=0x89`, size 128) via `game_hires_active()`.
+  Layout changes fill both pages of the new layout before the flip.
+- **Incremental redraw + dirty-row upload** to hold 30 Hz with uncached V810
+  RAM: scene cache (`hi_scene_buf`) restored per animated band, pre-rendered
+  prompt strip, logo band redraw only on bob change, 14-state mascot strip
+  cache (`hi_mac_bands`), memoised title/table/entry/day drawing, day
+  animation band (rows 154..239) restored from a night-background cache;
+  the platform uploads the union of this and the previous tick's dirty rows
+  (hidden page is two ticks behind).
+- Host harness dumps the hi-res canvas for hi-res modes (default 2× PPM).
+- Docs/captures: `docs/versions/v7.md`, `docs/images/v7_*.png`
+  (4 title skies, entry, day, high scores, emulator title).
+
+### Unchanged
+- Play field (128×128 rendered path), gameplay, audio and save handling.
+  Host play frames remain byte-identical to the v6 baselines.
+
+### Verified
+- Tests 133/133; play baselines identical to v6; `field_pairs` 3/3 identical
+  on title frames.
+- Rates in `pcfx-headless`: title 30.0 ticks/s, high-score table 30.0,
+  scripted play 30.01, forced-mode checks 30.0 for entry and day summary.
+- Binary 83,260 bytes; `__end = 0x4f720`.
+
 ## v6.0.0 — 2026-12-29 — PC-FX polish: steady 30 Hz
 
 Details and measurements: [docs/versions/v6.md](docs/versions/v6.md).

@@ -26,6 +26,7 @@
 #include "game.h"
 #include "p8.h"
 #include "p8_sound.h"
+#include "hires.h"
 
 /* ------------------------------------------------------------- layout --- */
 
@@ -42,6 +43,10 @@
  * has its own DRAM bus: no contention with the display fetches. */
 #define PAGE0_BASE 0x00000u                     /* KRAM bank A              */
 #define PAGE1_BASE 0x20000u                     /* KRAM bank B              */
+/* v7: native 256x240 hi-res pages (title / entry / day): 64 words/row x 240
+ * rows = 15,360 words (0x3C00), placed after the play page in each bank. */
+#define HIRE_PAGE0_BASE 0x04000u                /* KRAM bank A              */
+#define HIRE_PAGE1_BASE 0x24000u                /* KRAM bank B              */
 
 /* --------------------------------------------------------- KRAM helpers --- */
 /* KRAM is not memory mapped: latch register 0x0d (KRAM_AWR) with the word
@@ -110,6 +115,29 @@ static void upload_screen(u32 base, int page, int incremental)
             uint16_t v = src[x];
             sh[x] = v;
             kram_write_latched(v);
+        }
+    }
+}
+
+/* v7: upload rows y0..y1 of the 256x240 hi-res canvas to KRAM page `base`
+ * (64 words per row). The draw code marks dirty rows with hi_mark(); the main
+ * loop uploads the union of this tick's and the previous tick's dirty rows
+ * (the hidden page holds the frame from two ticks ago), so static title and
+ * entry regions cost no upload at all. */
+static void upload_hires(u32 base, int y0, int y1)
+{
+    int y;
+    unsigned x;
+    if (y0 < 0) y0 = 0;
+    if (y1 >= HIRES_H) y1 = HIRES_H - 1;
+    for (y = y0; y <= y1; y++) {
+        const u32_alias *src32 = (const u32_alias *)&hires_screen[y * HIRES_WORDS_PER_ROW];
+        kram_set_write_inline(base + (u32)y * HIRES_WORDS_PER_ROW, 1);
+        kram_begin_burst();
+        for (x = 0; x < HIRES_WORDS_PER_ROW / 2; x++) {
+            u32 w = src32[x];
+            kram_write_latched((u16)w);
+            kram_write_latched((u16)(w >> 16));
         }
     }
 }
@@ -261,8 +289,11 @@ void p8s_plat_voice(int ch, int on, int freq, int vol5, int wave)
 
 /* Show a KRAM page: point BG0 at it and put the ROTATE slots of the BG0
  * microprogram in that page's bank (slot j reads bank A for j < 8, bank B
- * for j >= 8). Called in vertical blanking. */
-static void flip_to(u32 base)
+ * for j >= 8). Called in vertical blanking. On a layout change it also sets
+ * the BG0 page size and the affine matrix: 1:1 for the 256x240 hi-res
+ * screens, 2x/1.875x stretch for the 128x128 play field. */
+static int video_layout = -1;
+static void flip_to(u32 base, int hires)
 {
     u16 mp[16];
     unsigned i;
@@ -274,6 +305,20 @@ static void flip_to(u32 base)
     king_enable_microprogram();
     king_set_bat_cg_addr(KING_BG0, 0, base >> 10);
     king_set_bat_cg_addr(KING_BG0SUB, 0, base >> 10);
+    if (video_layout != hires) {
+        video_layout = hires;
+        if (hires) {
+            king_set_bg_size(KING_BG0, KING_BGSIZE_256, KING_BGSIZE_256,
+                             KING_BGSIZE_256, KING_BGSIZE_256);
+            king_reg16(0x38, 0x0100);   /* A: 1 source px per display px */
+            king_reg16(0x3b, 0x0100);   /* D: 1 source row per display line */
+        } else {
+            king_set_bg_size(KING_BG0, KING_BGSIZE_128, KING_BGSIZE_128,
+                             KING_BGSIZE_128, KING_BGSIZE_128);
+            king_reg16(0x38, 0x0080);
+            king_reg16(0x3b, 0x0089);
+        }
+    }
 }
 
 int main(void)
@@ -284,6 +329,7 @@ int main(void)
     int front_page = 0;
     int pending_page = 0;
     int flip_pending = 0;
+    int layout;                             /* hires flag of the shown pages */
 
     king_init();
     king_set_kram_mode(1);                  /* 4-Mbit mode (real hardware) */
@@ -329,30 +375,73 @@ int main(void)
     p8_srand(0x0bee0001u);
     game_init(0);                           /* 0 = random title sky */
 
-    /* First frame into both pages, shown on page 0. */
+    /* First frame into both pages of the starting layout (the title screen
+     * is hi-res), shown on page 0. Play-page shadows start out as zeros, so
+     * the first switch to play uploads every row of both play pages. */
     game_draw();
-    upload_screen(PAGE0_BASE, 0, 0);
-    upload_screen(PAGE1_BASE, 1, 0);
-    flip_to(PAGE0_BASE);
+    layout = game_hires_active();
+    if (layout) {
+        upload_hires(HIRE_PAGE0_BASE, 0, HIRES_H - 1);
+        upload_hires(HIRE_PAGE1_BASE, 0, HIRES_H - 1);
+    } else {
+        upload_screen(PAGE0_BASE, 0, 0);
+        upload_screen(PAGE1_BASE, 1, 0);
+    }
+    flip_to(layout ? HIRE_PAGE0_BASE : PAGE0_BASE, layout);
 
     /* Loop: 60 Hz field pace, 30 Hz game tick. Each finished frame is
-     * uploaded to the hidden page, then flipped in the next vertical blank. */
-    for (;;) {
-        wait_frame();
-        if (flip_pending) {
-            front_page = pending_page;
-            flip_to(front_page ? PAGE1_BASE : PAGE0_BASE);
-            flip_pending = 0;
+     * uploaded to the hidden page, then flipped in the next vertical blank.
+     * When the screen layout changes (hi-res title/entry/day <-> 128x128
+     * play), both pages of the new layout are filled before the flip. For
+     * hi-res frames only the dirty rows of this and the previous tick are
+     * uploaded (the hidden page still holds the frame from two ticks ago). */
+    {
+        int prev_dy0 = HIRES_H, prev_dy1 = -1;
+        for (;;) {
+            wait_frame();
+            if (flip_pending) {
+                u32 base;
+                front_page = pending_page;
+                if (layout)
+                    base = front_page ? HIRE_PAGE1_BASE : HIRE_PAGE0_BASE;
+                else
+                    base = front_page ? PAGE1_BASE : PAGE0_BASE;
+                flip_to(base, layout);
+                flip_pending = 0;
+            }
+            if ((field & 1u) == 0u) {
+                int want, pg;
+                game_set_buttons(read_buttons());
+                game_update();
+                game_draw();
+                want = game_hires_active();
+                pg = front_page ^ 1;
+                if (want != layout) {
+                    layout = want;
+                    if (layout) {
+                        upload_hires(HIRE_PAGE0_BASE, 0, HIRES_H - 1);
+                        upload_hires(HIRE_PAGE1_BASE, 0, HIRES_H - 1);
+                    } else {
+                        upload_screen(PAGE0_BASE, 0, 1);
+                        upload_screen(PAGE1_BASE, 1, 1);
+                    }
+                    prev_dy0 = HIRES_H;
+                    prev_dy1 = -1;
+                } else if (layout) {
+                    int y0 = hi_dirty_y0 < prev_dy0 ? hi_dirty_y0 : prev_dy0;
+                    int y1 = hi_dirty_y1 > prev_dy1 ? hi_dirty_y1 : prev_dy1;
+                    if (y0 <= y1)
+                        upload_hires(pg ? HIRE_PAGE1_BASE : HIRE_PAGE0_BASE, y0, y1);
+                    prev_dy0 = hi_dirty_y0;
+                    prev_dy1 = hi_dirty_y1;
+                } else {
+                    upload_screen(pg ? PAGE1_BASE : PAGE0_BASE, pg, 1);
+                }
+                pending_page = pg;
+                flip_pending = 1;
+            }
+            field++;
         }
-        if ((field & 1u) == 0u) {
-            game_set_buttons(read_buttons());
-            game_update();
-            game_draw();
-            pending_page = front_page ^ 1;
-            upload_screen(pending_page ? PAGE1_BASE : PAGE0_BASE, pending_page, 1);
-            flip_pending = 1;
-        }
-        field++;
     }
     return 0;
 }

@@ -30,6 +30,9 @@ void game_init(int force_level);
 void game_set_buttons(uint32_t mask);
 void game_update(void);   /* one PICO-8 tick (1/30 s) */
 void game_draw(void);
+/* v7: 1 when the current screen is drawn in the native 256x240 hi-res
+ * canvas (title / name entry / day summary), 0 for the 128x128 play field. */
+int game_hires_active(void);
 
 /* Debug / harness visibility. */
 extern int game_lvl;      /* current sky variant / level 1..4 */

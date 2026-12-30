@@ -22,6 +22,7 @@
 
 #include "game.h"
 #include "p8.h"
+#include "hires.h"
 
 static const uint32_t palette[16] = {
     0x000000, 0x1D2B53, 0x7E2553, 0x008751,
@@ -39,20 +40,29 @@ void p8s_plat_voice(int ch, int on, int freq, int vol5, int wave)
     (void)ch; (void)on; (void)freq; (void)vol5; (void)wave;
 }
 
+/* Dump the active canvas as PPM: the 256x240 hi-res screen on title/entry/
+ * day, else the 128x128 play field. scale 0 picks 2 for hi-res (512x480)
+ * and 4 for the play field (512x512) so previews are comparable sizes. */
 static void write_ppm(const char *path, int scale)
 {
     FILE *f = fopen(path, "wb");
+    int hires = game_hires_active();
+    const uint16_t *fb = hires ? hires_screen : p8_screen;
+    int w = hires ? HIRES_W : P8_SCREEN_W;
+    int h = hires ? HIRES_H : P8_SCREEN_H;
+    int wpr = hires ? HIRES_WORDS_PER_ROW : P8_SCREEN_WORDS_PER_ROW;
     int x, y, sx, sy;
     if (!f) {
         fprintf(stderr, "cannot write %s\n", path);
         exit(1);
     }
-    fprintf(f, "P6\n%d %d\n255\n", P8_SCREEN_W * scale, P8_SCREEN_H * scale);
-    for (y = 0; y < P8_SCREEN_H; y++) {
+    if (scale <= 0) scale = hires ? 2 : 4;
+    fprintf(f, "P6\n%d %d\n255\n", w * scale, h * scale);
+    for (y = 0; y < h; y++) {
         for (sy = 0; sy < scale; sy++) {
-            for (x = 0; x < P8_SCREEN_W; x++) {
-                uint16_t w = p8_screen[y * P8_SCREEN_WORDS_PER_ROW + (x >> 2)];
-                uint32_t c = palette[(w >> ((3 - (x & 3)) << 2)) & 15];
+            for (x = 0; x < w; x++) {
+                uint16_t wd = fb[y * wpr + (x >> 2)];
+                uint32_t c = palette[(wd >> ((3 - (x & 3)) << 2)) & 15];
                 unsigned char rgb[3];
                 rgb[0] = (unsigned char)(c >> 16);
                 rgb[1] = (unsigned char)(c >> 8);
@@ -83,7 +93,7 @@ static void print_trace(int frame)
 
 int main(int argc, char **argv)
 {
-    int level = 0, frames = 0, scale = 4, press_at = -1, trace = 0, warp = 0;
+    int level = 0, frames = 0, scale = 0, press_at = -1, trace = 0, warp = 0;
     uint32_t seed = 0x0bee0001u, drive = 0;
     const char *out = "frame.ppm";
     int sframe[MAX_SCRIPT], i;

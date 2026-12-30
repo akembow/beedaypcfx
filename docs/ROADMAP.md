@@ -13,6 +13,7 @@ host harness and the PC-FX emulator both agree on what should be on screen.
 | v4 | Meta game: days, medals, scores, attract mode | **done** (2026-12-29) — [docs/versions/v4.md](versions/v4.md) |
 | v5 | Audio | **done** (2026-12-29) — [docs/versions/v5.md](versions/v5.md) |
 | v6 | PC-FX polish: steady 30 Hz | **done** (2026-12-29) — [docs/versions/v6.md](versions/v6.md) |
+| v7 | Graphics: native 256×240 title/entry/day, 5×7 font, 16-colour shading | **done** (2026-12-30) — [docs/versions/v7.md](versions/v7.md) |
 | next | high-score backup-RAM save (real-BIOS validated), audio tuning, real-hardware run | planned |
 
 ---
@@ -121,6 +122,21 @@ budget regression.
 - Real hardware / real BIOS validation (the documented v1 evidence uses the
   HLE BIOS), PAL/NTSC timing sanity, `make master`/`ddp` disc mastering, CD-DA
   soundtrack optional.
+
+## v7 — Graphics: native 256×240 screens (done)
+
+Goal: use the PC-FX's full 256×240 resolution for the non-gameplay screens
+with a 16-colour PICO-8 palette, bold chunky lettering and dithered shading,
+while keeping the play field pixel-identical and every screen at 30 Hz.
+Delivered; see [docs/versions/v7.md](docs/versions/v7.md) for the canvas,
+font, art, dual BG0 layout, incremental redraw / dirty-row upload design,
+captures and measurements.
+
+- `src/hires.h/.c` (256×240 canvas + primitives + dirty rows),
+  `src/hires_font.h` (5×7 font), hi-res `draw_title` / `draw_entry` /
+  `draw_day` in `src/game_draw.c`, `game_hires_active()` +
+  `hi_screens_reset()`, dual layout + range upload in `src/main_pcfx.c`,
+  hi-res dump in `src/main_host.c`.
 
 ## Guiding rules
 

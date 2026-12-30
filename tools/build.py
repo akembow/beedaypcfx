@@ -52,7 +52,7 @@ V810_CFLAGS = [
     "-mllvm", "-disable-loop-idiom-memset",
     "-mllvm", "-disable-loop-idiom-memcpy",
 ]
-GAME_SOURCES = ["game.c", "game_draw.c", "p8.c", "p8_sound.c"]
+GAME_SOURCES = ["game.c", "game_draw.c", "hires.c", "p8.c", "p8_sound.c"]
 V810_SOURCES = ["main_pcfx.c"] + GAME_SOURCES
 V810_GEN = ["assets/generated/p8_assets.c"]
 
@@ -285,8 +285,8 @@ def cmd_disc(toolkit=None):
         "maker homebrew\n"
         "makerid HBR\n"
         "country 1\n"
-        "version 256\n"
-        "date 20261229\n"
+        "version 257\n"
+        "date 20261230\n"
         f"track1audio {warning}\n"
         "cddadir -\n",
         newline="\n",

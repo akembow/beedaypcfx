@@ -12,6 +12,7 @@
 #include "game_internal.h"
 #include "p8_attract.h"
 #include "p8_sound.h"
+#include "hires.h"
 
 #include <string.h>
 
@@ -1854,6 +1855,12 @@ void game_debug_start_level(int lvl)
 
 void game_draw(void)
 {
+    static int last_mode = -1;
+    hi_dirty_reset();
+    if (game_mode != last_mode) {
+        last_mode = game_mode;
+        hi_screens_reset();
+    }
     if (game_mode == MODE_TITLE)
         draw_title();
     else if (game_mode == MODE_ENTRY)
@@ -1862,6 +1869,11 @@ void game_draw(void)
         draw_day();
     else
         draw_play();
+}
+
+int game_hires_active(void)
+{
+    return game_mode != MODE_PLAY;
 }
 
 void game_debug(GameDebug *d)
