@@ -51,7 +51,8 @@ static void write_ppm(const char *path, int scale)
     for (y = 0; y < P8_SCREEN_H; y++) {
         for (sy = 0; sy < scale; sy++) {
             for (x = 0; x < P8_SCREEN_W; x++) {
-                uint32_t c = palette[p8_screen[y * P8_SCREEN_W + x] & 15];
+                uint16_t w = p8_screen[y * P8_SCREEN_WORDS_PER_ROW + (x >> 2)];
+                uint32_t c = palette[(w >> ((3 - (x & 3)) << 2)) & 15];
                 unsigned char rgb[3];
                 rgb[0] = (unsigned char)(c >> 16);
                 rgb[1] = (unsigned char)(c >> 8);

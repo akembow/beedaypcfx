@@ -12,7 +12,8 @@ host harness and the PC-FX emulator both agree on what should be on screen.
 | v3 | Critters and rules | **done** (2026-12-29) — [docs/versions/v3.md](versions/v3.md) |
 | v4 | Meta game: days, medals, scores, attract mode | **done** (2026-12-29) — [docs/versions/v4.md](versions/v4.md) |
 | v5 | Audio | **done** (2026-12-29) — [docs/versions/v5.md](versions/v5.md) |
-| v6 | PC-FX polish and hardware validation | planned |
+| v6 | PC-FX polish: steady 30 Hz | **done** (2026-12-29) — [docs/versions/v6.md](versions/v6.md) |
+| next | high-score backup-RAM save (real-BIOS validated), audio tuning, real-hardware run | planned |
 
 ---
 

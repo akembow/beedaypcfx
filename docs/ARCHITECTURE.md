@@ -27,7 +27,7 @@
 
 | File | Responsibility | Depends on |
 |---|---|---|
-| `src/p8.h/.c` | PICO-8 runtime subset: fixed-point math, RNG, 128x128 16-colour screen, drawing primitives (span/word fast paths), fill pattern incl. two-colour mode, draw palette, sprites/`sspr`, text, map access/`p8_draw_map`, buttons | `p8_assets`, `p8_font.h`, `p8_sin_table.inc` |
+| `src/p8.h/.c` | PICO-8 runtime subset: fixed-point math, RNG, 128x128 16-colour screen stored packed in the PC-FX 4bpp word format (32 x 16-bit words/row, 4 px/word, leftmost in bits 15..12), drawing primitives (word fast paths, unaligned tile nibble-shift path), fill pattern incl. two-colour mode, draw palette, sprites/`sspr`, text, map access/`p8_draw_map` (+ `p8_map_epoch`), buttons | `p8_assets`, `p8_font.h`, `p8_sin_table.inc` |
 | `src/game.h` | Public API for platforms: `game_init/set_buttons/update/draw`, button bits, `game_debug()` | `p8.h` |
 | `src/game_internal.h` | Shared state (player, flowers, followers, pay popup, results) and helpers between the two game modules | `game.h` |
 | `src/game.c` | Game logic: stage lifecycle, bee physics/collision, flowers, pollen/followers, hive, exit, results, title/advance state machine, enemies/escalation, frogs, butterflies/cocoons, hummingbird | `game_internal.h` |
@@ -176,10 +176,26 @@ met 30 Hz:
   on `(game_lvl, time_fx)`, constant while the title idles; rendered once
   into `title_bg` and memcpy'd back each tick before the logo/text.
 
-Measured in `pcfx-headless`: title 30.0 ticks/s (was 24.6), idle play 30.0,
-scripted flight with pollen + critters 29.6–29.8 ticks/s (rare 3-field
-ticks). Further headroom (map-layer cache, partial uploads for a moving
-camera) remains a v6 topic.
+Measured in `pcfx-headless` after v3: title 30.0 ticks/s (was 24.6), idle
+play 30.0, scripted flight with pollen + critters 29.6–29.8 ticks/s.
+
+## Performance (v6)
+
+- **Packed screen**: `p8_screen` is `uint16_t[128][32]` in BG0 word format
+  (`P8_SCREEN_WORDS`), so `upload_screen` is a plain copy of changed rows
+  (per-page shadow compare, 32 bits at a time). Fills write `c * 0x1111`
+  words, two-colour pattern rows are one 16-bit word, baked sprites are two
+  16-bit pixel words + two nibble-mask words per row (16 KB). Aligned
+  (`dx0 % 4 == 0`) tiles blend in two word RMWs; unaligned tiles shift the
+  baked nibbles across three screen words with immediate shifts (one switch
+  case per residue). `px_set` switches on `x & 3` so no variable shifts.
+- **Play background cache** (`game_draw.c`): sky base + clouds + map keyed by
+  `(game_lvl, cam_x, p8_map_epoch)`; hit → memcpy 8 KB + redraw animated sky
+  bits only; miss → redraw and, if the camera did not move since the previous
+  tick, store the cache (so flying ticks pay nothing). `p8_mset` bumps the
+  epoch to invalidate.
+- Measured: 30.01 ticks/s in every window (title, hover, flying, whole
+  scripted run). Host frames are byte-identical to the v5 renderer.
 
 ## Build
 

@@ -177,6 +177,27 @@ blue 1) — a black → grey haze → blue → purple glow horizon. See
 - All audio hooks inside these functions (`sfx(6)`, `sfx(12)`, `stop_music`,
   `sfx(min(n,4))`, …) are left for v5.
 
+## v6 notes (performance)
+
+- `p8_screen` is packed 4bpp BG0 words (`uint16_t`, 4 px/word, leftmost
+  pixel in bits 15..12). Anything that reads pixels must decode nibbles
+  (`main_host.c` PPM dump does). `title_bg`/`play_bg` cache buffers use the
+  same word array size (`P8_SCREEN_WORDS`).
+- V810 rules that bit us twice: (1) word stores/loads must be 4-byte aligned
+  (v3.0.2 unaligned tile bug); (2) variable shifts do not exist — shifts in
+  hot helpers must be immediate (`switch` per residue) or clang emits helper
+  calls (v6 `px_set` / unaligned tile path).
+- The play background cache must NOT include time-animated elements (stars,
+  landmark): draw them after the cache copy/store. It must be invalidated on
+  any `mset` — done via `p8_map_epoch`.
+- High-score persistence attempt (v6): the BIOS filesystem
+  (`filesys_init`/`filesys_save_file`, `/SRAM/BEEDAY/SCORE.DAT`) hangs on a
+  blank screen under the HLE BIOS which lacks the dispatcher. Only call it
+  when a real BIOS is guaranteed; `p8_cart_dirty`/`p8_cartdata()` are ready.
+- Measure with the profiler (`pcfx-headless-prof`, `tools/v810sim` etc.) and
+  the `time_fx` RAM dump trick; verify rendering changes against host PPM
+  baselines before rebuilding the disc.
+
 ## Things worth knowing before v2
 
 - The playfield is the full 128x16 map (no vertical scroll). The camera only

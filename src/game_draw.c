@@ -38,12 +38,13 @@ static void draw_hills(void)          /* line 1103 */
     }
 }
 
-static void draw_sky(void)            /* line 1088 */
+/* Time-independent part of the sky (background, dithered bands, hills,
+ * ground): cacheable with the map in the play background cache. */
+static void draw_sky_base(void)
 {
     const int32_t *s = lv_sky[game_lvl - 1];
     int i;
     p8_rectfill(0, 0, P8_F(127), P8_F(87), S(s, 1));
-    if (game_lvl == 4) draw_stars();
     for (i = 1; i <= 7; i++) {
         p8_fillp(S(s, i * 2));
         p8_rectfill(0, p8_int(sky_y[i - 1]), P8_F(127),
@@ -51,13 +52,26 @@ static void draw_sky(void)            /* line 1088 */
     }
     p8_fillp(0);
     draw_hills();
+    p8_rectfill(0, P8_F(120), P8_F(127), P8_F(127), 4);
+}
+
+/* Time-animated sky elements: night stars and the animated landmark sprite. */
+static void draw_sky_fx(void)
+{
+    const int32_t *s = lv_sky[game_lvl - 1];
+    if (game_lvl == 4) draw_stars();
     if (S(s, 18) > 0) {
         int frame = p8_flr(fmul_(time_fx, P8_F(1.6))) % 4;
         int n = S(s, 18) + frame * S(s, 23);
         p8fix x = landmark_x - fmod_floor_(fmul_(cam_x, P8_F(0.125)), P8_F(128)) - P8_F(8);
         p8_spr(n, x, landmark_y - P8_F(21), 2, 3, 0, 0);
     }
-    p8_rectfill(0, P8_F(120), P8_F(127), P8_F(127), 4);
+}
+
+static void draw_sky(void)            /* line 1088 */
+{
+    draw_sky_base();
+    draw_sky_fx();
 }
 
 static void draw_clouds(void)         /* line 1115 */
@@ -98,9 +112,15 @@ static void outp(const char *s, p8fix x, p8fix y, int c)   /* line 1439 */
  * landmark frame, hills and clouds only depend on (game_lvl, time_fx, cam_x),
  * which are constant while those screens idle. Render them once into
  * title_bg and memcpy them back each tick instead of redrawing everything. */
-static uint8_t title_bg[P8_SCREEN_W * P8_SCREEN_H] __attribute__((aligned(4)));
+static uint16_t title_bg[P8_SCREEN_WORDS] __attribute__((aligned(4)));
 static int title_bg_valid, title_bg_lvl;
 static p8fix title_bg_time, title_bg_cam;
+
+/* Play background cache (see draw_play). */
+static uint16_t play_bg[P8_SCREEN_WORDS] __attribute__((aligned(4)));
+static int play_bg_valid, play_bg_lvl, play_prev_valid;
+static p8fix play_bg_cam, play_prev_cam;
+static uint32_t play_bg_epoch;
 
 static void draw_static_bg(void)
 {
@@ -341,10 +361,36 @@ void draw_play(void)                  /* _draw play part, line 1214 */
     char *d;
     int i;
 
-    draw_sky();
-    draw_clouds();
-    p8_draw_map(0, 0, -cam_x, 0, 128, 16);
-    p8_draw_map(0, 0, -cam_x + MAP_W, 0, 128, 16);
+    /* Play background cache (v6): sky base + clouds + map tiles only depend
+     * on (game_lvl, cam_x, map epoch); while the camera holds still (hover,
+     * collect, idle) the cached 8 KB background is memcpy'd back instead of
+     * being redrawn. The cache is (re)built only on stationary ticks, so
+     * flying ticks pay nothing extra. The animated sky bits (stars, landmark)
+     * are always drawn on top. */
+    if (play_bg_valid && play_bg_lvl == game_lvl && play_bg_cam == cam_x
+        && play_bg_epoch == p8_map_epoch) {
+        memcpy(p8_screen, play_bg, sizeof(play_bg));
+        draw_sky_fx();
+    } else {
+        draw_sky_base();
+        draw_clouds();
+        p8_draw_map(0, 0, -cam_x, 0, 128, 16);
+        p8_draw_map(0, 0, -cam_x + MAP_W, 0, 128, 16);
+        /* Cache only the time-independent background (no stars/landmark):
+         * those are drawn after the cache store/copy on every tick. */
+        if (play_prev_valid && play_prev_cam == cam_x) {
+            memcpy(play_bg, p8_screen, sizeof(play_bg));
+            play_bg_valid = 1;
+            play_bg_lvl = game_lvl;
+            play_bg_cam = cam_x;
+            play_bg_epoch = p8_map_epoch;
+        } else {
+            play_bg_valid = 0;
+        }
+        draw_sky_fx();
+    }
+    play_prev_valid = 1;
+    play_prev_cam = cam_x;
     draw_flowers();
     draw_hive_life();
     draw_exit();

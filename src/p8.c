@@ -7,10 +7,15 @@
 
 #include "p8_sin_table.inc"
 
-/* 4-byte aligned so fill_span / upload_screen can use 32-bit word accesses. */
+/* The screen is stored in the PC-FX BG0 16-colour (4bpp) word format:
+ * 32 16-bit words per row, 4 pixels per word, leftmost pixel in bits 15..12
+ * (see p8.h). Fill/blit helpers use aligned word stores; single pixels do a
+ * nibble read-modify-write. */
 typedef uint32_t u32_alias __attribute__((may_alias));
-uint8_t p8_screen[P8_SCREEN_W * P8_SCREEN_H] __attribute__((aligned(4)));
+typedef uint16_t u16_alias __attribute__((may_alias));
+uint16_t p8_screen[P8_SCREEN_WORDS] __attribute__((aligned(4)));
 uint8_t p8_map[P8_MAP_W * P8_MAP_H];
+uint32_t p8_map_epoch;
 
 static uint8_t draw_pal[16];
 static uint16_t fill_pat;
@@ -27,11 +32,12 @@ static uint8_t s_px[P8_SCREEN_W * P8_SCREEN_H];
 #define SQRT_TAB_N 4096
 static uint8_t s_sqrt[SQRT_TAB_N];
 
-/* Baked 8x8 sprites for the common identity-palette case: two 32-bit pixel
- * words and two opacity-mask words per sprite row, so blit_tile can blend a
- * whole row with two word read-modify-writes. Built in p8_init(). */
-static uint32_t bake_px[256][8][2];
-static uint32_t bake_msk[256][8][2];
+/* Baked 8x8 sprites in the same 4bpp word format for the common
+ * identity-palette case: two 16-bit pixel words and two nibble-mask words per
+ * sprite row, so blit_tile can blend a whole row with two word
+ * read-modify-writes when dx0 is 4-aligned. Built in p8_init(). */
+static uint16_t bake_px[256][8][2];
+static uint16_t bake_msk[256][8][2];
 static uint8_t pal_dirty;            /* draw_pal is not the identity */
 
 /* ------------------------------------------------------------- helpers --- */
@@ -58,6 +64,22 @@ static inline uint8_t map_colour(int col)
     return draw_pal[(unsigned)col & 15u];
 }
 
+/* Write one pixel (nibble read-modify-write). Caller ensures 0<=x,y<128.
+ * A switch keeps every shift an immediate (the V810 has no variable shifts,
+ * and clang would otherwise call a shift helper for every pixel). */
+static inline void px_set(int x, int y, uint8_t c)
+{
+    uint16_t *p = &p8_screen[(y << 5) + (x >> 2)];
+    uint16_t old = *p;
+    c &= 15;
+    switch (x & 3) {
+    case 0: *p = (uint16_t)((old & 0x0FFFu) | ((uint16_t)c << 12)); break;
+    case 1: *p = (uint16_t)((old & 0xF0FFu) | ((uint16_t)c << 8)); break;
+    case 2: *p = (uint16_t)((old & 0xFF0Fu) | ((uint16_t)c << 4)); break;
+    default: *p = (uint16_t)((old & 0xFFF0u) | c); break;
+    }
+}
+
 /* Draw one pixel with the current fill pattern / draw palette.
  * col may carry a second colour in its high nibble (PICO-8 two-colour fill,
  * e.g. 0xFE = colours 15 and 14). See docs/PICO8_COMPAT.md. */
@@ -78,27 +100,28 @@ static inline void plot(int x, int y, int col)
     } else {
         c = (uint8_t)(col & 15);
     }
-    p8_screen[(y << 7) + x] = map_colour(c);
+    px_set(x, y, map_colour(c));
 }
 
-/* Solid horizontal run [x0, x1] on row y, word stores for the aligned body. */
+/* Solid horizontal run [x0, x1] on row y: nibble head/tail pixels around
+ * aligned 16-bit word stores (one word = 4 pixels). */
 static void fill_span(int y, int x0, int x1, uint8_t c)
 {
-    uint8_t *row = &p8_screen[y << 7];
+    uint16_t *row = &p8_screen[y << 5];
     int n;
     if (x0 < 0) x0 = 0;
     if (x1 > P8_SCREEN_W - 1) x1 = P8_SCREEN_W - 1;
     if (x0 > x1) return;
     n = x1 - x0 + 1;
-    while (n && (x0 & 3)) { row[x0++] = c; n--; }
+    while (n && (x0 & 3)) { px_set(x0++, y, c); n--; }
     if (n >= 4) {
-        uint32_t w = (uint32_t)c * 0x01010101u;
-        u32_alias *wp = (u32_alias *)&row[x0];
+        uint16_t w = (uint16_t)(c * 0x1111u);
+        uint16_t *wp = &row[x0 >> 2];
         while (n >= 16) { wp[0] = w; wp[1] = w; wp[2] = w; wp[3] = w; wp += 4; n -= 16; }
         while (n >= 4) { *wp++ = w; n -= 4; }
-        x0 = (int)((uint8_t *)wp - row);
+        x0 = (int)(wp - row) << 2;
     }
-    while (n--) row[x0++] = c;
+    while (n--) px_set(x0++, y, c);
 }
 
 /* Blit one 8x8 sprite (colour 0 transparent, draw palette applied). */
@@ -110,28 +133,69 @@ static void blit_tile(int n, int dx0, int dy0)
     if (dx0 <= -8 || dx0 >= P8_SCREEN_W) return;
     if (dy0 <= -8 || dy0 >= P8_SCREEN_H) return;
     if (dx0 >= 0 && dx0 <= P8_SCREEN_W - 8 && dy0 >= 0 && dy0 <= P8_SCREEN_H - 8) {
-        /* The baked word blend writes 32-bit values to &p8_screen[row+dx0],
-         * which the V810 only accepts when dx0 is word-aligned. Map tiles sit
-         * at -cam_x + 8*cx, so dx0 % 4 follows cam_x % 4: every other camera
-         * position is unaligned and must take the byte path. */
-        if (!pal_dirty && (dx0 & 3) == 0) {
+        /* The baked word blend writes 16-bit words at p8_screen[row + dx0/4],
+         * which the V810 only accepts when dx0 is 4-pixel aligned. Map tiles
+         * sit at -cam_x + 8*cx, so dx0 % 4 follows cam_x % 4: positions with
+         * cam_x % 4 != 0 must take the per-pixel path. */
+        if (!pal_dirty) {
             int n8 = n & 255;
+            unsigned r = (unsigned)dx0 & 3u;
+            if (r == 0) {
+                for (y = 0; y < 8; y++) {
+                    const uint16_t *px = bake_px[n8][y];
+                    const uint16_t *mk = bake_msk[n8][y];
+                    u16_alias *d = (u16_alias *)&p8_screen[((dy0 + y) << 5) + (dx0 >> 2)];
+                    d[0] = (uint16_t)((d[0] & (uint16_t)~mk[0]) | (px[0] & mk[0]));
+                    d[1] = (uint16_t)((d[1] & (uint16_t)~mk[1]) | (px[1] & mk[1]));
+                }
+                return;
+            }
+            /* Unaligned tile: nibble-shift the baked words across three screen
+             * words with immediate shifts (one case per residue). */
             for (y = 0; y < 8; y++) {
-                const uint32_t *px = bake_px[n8][y];
-                const uint32_t *mk = bake_msk[n8][y];
-                u32_alias *d = (u32_alias *)&p8_screen[((dy0 + y) << 7) + dx0];
-                d[0] = (d[0] & ~mk[0]) | (px[0] & mk[0]);
-                d[1] = (d[1] & ~mk[1]) | (px[1] & mk[1]);
+                const uint16_t *px = bake_px[n8][y];
+                const uint16_t *mk = bake_msk[n8][y];
+                uint16_t t0 = px[0], t1 = px[1], m0 = mk[0], m1 = mk[1];
+                uint16_t *d = &p8_screen[((dy0 + y) << 5) + (dx0 >> 2)];
+                uint16_t v_lo, v_mid, v_hi, k_lo, k_mid, k_hi;
+                switch (r) {
+                case 1:
+                    v_lo = (uint16_t)(t0 >> 4);
+                    v_mid = (uint16_t)((t0 << 12) | (t1 >> 4));
+                    v_hi = (uint16_t)(t1 << 12);
+                    k_lo = (uint16_t)(m0 >> 4);
+                    k_mid = (uint16_t)((m0 << 12) | (m1 >> 4));
+                    k_hi = (uint16_t)(m1 << 12);
+                    break;
+                case 2:
+                    v_lo = (uint16_t)(t0 >> 8);
+                    v_mid = (uint16_t)((t0 << 8) | (t1 >> 8));
+                    v_hi = (uint16_t)(t1 << 8);
+                    k_lo = (uint16_t)(m0 >> 8);
+                    k_mid = (uint16_t)((m0 << 8) | (m1 >> 8));
+                    k_hi = (uint16_t)(m1 << 8);
+                    break;
+                default:
+                    v_lo = (uint16_t)(t0 >> 12);
+                    v_mid = (uint16_t)((t0 << 4) | (t1 >> 12));
+                    v_hi = (uint16_t)(t1 << 4);
+                    k_lo = (uint16_t)(m0 >> 12);
+                    k_mid = (uint16_t)((m0 << 4) | (m1 >> 12));
+                    k_hi = (uint16_t)(m1 << 4);
+                    break;
+                }
+                d[0] = (uint16_t)((d[0] & (uint16_t)~k_lo) | (v_lo & k_lo));
+                d[1] = (uint16_t)((d[1] & (uint16_t)~k_mid) | (v_mid & k_mid));
+                d[2] = (uint16_t)((d[2] & (uint16_t)~k_hi) | (v_hi & k_hi));
             }
             return;
         }
         for (y = 0; y < 8; y++) {
             const uint8_t *src = &s_px[((base_y + y) << 7) + base_x];
-            uint8_t *dst = &p8_screen[((dy0 + y) << 7) + dx0];
             int x;
             for (x = 0; x < 8; x++) {
                 uint8_t c = src[x];
-                if (c) dst[x] = draw_pal[c];
+                if (c) px_set(dx0 + x, dy0 + y, draw_pal[c]);
             }
         }
         return;
@@ -139,17 +203,15 @@ static void blit_tile(int n, int dx0, int dy0)
     for (y = 0; y < 8; y++) {
         int dy = dy0 + y;
         const uint8_t *src;
-        uint8_t *dst;
         int x;
         if ((unsigned)dy >= P8_SCREEN_H) continue;
         src = &s_px[((base_y + y) << 7) + base_x];
-        dst = &p8_screen[dy << 7];
         for (x = 0; x < 8; x++) {
             int sx = dx0 + x;
             uint8_t c;
             if ((unsigned)sx >= P8_SCREEN_W) continue;
             c = src[x];
-            if (c) dst[sx] = draw_pal[c];
+            if (c) px_set(sx, dy, draw_pal[c]);
         }
     }
 }
@@ -190,9 +252,10 @@ void p8_init(void)
                     for (x = 0; x < 8; x++) {
                         uint8_t c = s_px[((by + i) << 7) + bx + x];
                         if (c) {
-                            int w = x >> 2, sh = (x & 3) * 8;
-                            bake_px[n][i][w] |= (uint32_t)c << sh;
-                            bake_msk[n][i][w] |= (uint32_t)0xFFu << sh;
+                            int w = x >> 2;
+                            unsigned sh = (unsigned)(3 - (x & 3)) << 2;
+                            bake_px[n][i][w] |= (uint16_t)((uint16_t)c << sh);
+                            bake_msk[n][i][w] |= (uint16_t)(0xFu << sh);
                         }
                     }
                 }
@@ -260,19 +323,18 @@ void p8_rectfill(p8fix x0, p8fix y0, p8fix x1, p8fix y1, int col)
     }
     if ((col & 0xF0) && (ix0 & 3) == 0) {
         /* Two-colour fill pattern: every row is periodic with period 4 px
-         * (one 32-bit word), the pattern row selected by y & 3. */
+         * (one 16-bit word = 4 nibbles), the pattern row selected by y & 3. */
         int hi = (col >> 4) & 15, lo = col & 15;
         for (y = iy0; y <= iy1; y++) {
             unsigned pr = (fill_pat >> (12 - 4 * (y & 3))) & 15u;
-            uint8_t c0 = map_colour((pr & 8u) ? hi : lo);
-            uint8_t c1 = map_colour((pr & 4u) ? hi : lo);
-            uint8_t c2 = map_colour((pr & 2u) ? hi : lo);
-            uint8_t c3 = map_colour((pr & 1u) ? hi : lo);
-            uint32_t word = (uint32_t)c0 | ((uint32_t)c1 << 8)
-                            | ((uint32_t)c2 << 16) | ((uint32_t)c3 << 24);
-            uint8_t *row = &p8_screen[y << 7];
+            unsigned c0 = map_colour((pr & 8u) ? hi : lo);
+            unsigned c1 = map_colour((pr & 4u) ? hi : lo);
+            unsigned c2 = map_colour((pr & 2u) ? hi : lo);
+            unsigned c3 = map_colour((pr & 1u) ? hi : lo);
+            uint16_t word = (uint16_t)((c0 << 12) | (c1 << 8) | (c2 << 4) | c3);
+            uint16_t *row = &p8_screen[y << 5];
             x = ix0;
-            while (x + 3 <= ix1) { *(u32_alias *)&row[x] = word; x += 4; }
+            while (x + 3 <= ix1) { row[x >> 2] = word; x += 4; }
             while (x <= ix1) { plot(x, y, col); x++; }
         }
         return;
@@ -379,7 +441,7 @@ static void blit_sheet_pixel(int sx, int sy, int dx, int dy, int flip_x, int fli
     (void)flip_x; (void)flip_y;
     c = p8_gfx_pixel(sx, sy);
     if (c == 0) return;                     /* PICO-8 default: colour 0 transparent */
-    p8_screen[(dy << 7) + dx] = map_colour(c);
+    px_set(dx, dy, map_colour(c));
 }
 
 void p8_spr(int n, p8fix x, p8fix y, int w, int h, int flip_x, int flip_y)
@@ -425,17 +487,15 @@ void p8_sspr(int sx, int sy, int sw, int sh,
         int v = (j * sh) / idh;
         int yy = ddy + j;
         const uint8_t *srcrow;
-        uint8_t *dstrow;
         if ((unsigned)yy >= P8_SCREEN_H) continue;
         if (flip_y) v = sh - 1 - v;
         srcrow = &s_px[((sy + v) & 127) << 7];
-        dstrow = &p8_screen[yy << 7];
         for (i = 0; i < idw; i++) {
             int xx = ddx + i;
             uint8_t c;
             if ((unsigned)xx >= P8_SCREEN_W) continue;
             c = srcrow[umap[i]];
-            if (c) dstrow[xx] = map_colour(c);
+            if (c) px_set(xx, yy, map_colour(c));
         }
     }
 }
@@ -494,15 +554,13 @@ void p8_print(const char *s, p8fix x, p8fix y, int col)
                 if (!bits) continue;
                 for (by = 0; by < vs; by++) {
                     int yy = py + gy * vs + by;
-                    uint8_t *dst;
                     int bx = 0;
                     if ((unsigned)yy >= P8_SCREEN_H) continue;
-                    dst = &p8_screen[yy << 7];
                     for (gx = 0; gx < 3; gx++) {
                         if (bits & (4u >> gx)) {
                             int sx = px + bx, k;
                             for (k = 0; k < hs; k++, sx++)
-                                if ((unsigned)sx < P8_SCREEN_W) dst[sx] = cc;
+                                if ((unsigned)sx < P8_SCREEN_W) px_set(sx, yy, cc);
                         }
                         bx += hs;
                     }
@@ -550,6 +608,7 @@ void p8_mset(int tx, int ty, int tile)
 {
     if ((unsigned)tx >= P8_MAP_W || (unsigned)ty >= P8_MAP_H) return;
     p8_map[ty * P8_MAP_W + tx] = (uint8_t)tile;
+    p8_map_epoch++;
 }
 
 void p8_set_buttons(uint32_t mask)
@@ -577,8 +636,10 @@ int p8_btnp(int i)
     return (int)((buttons_edge >> (unsigned)i) & 1u);
 }
 
-/* cartdata: 32 16-bit slots in RAM (persistence is a v4.x/v6 topic). */
+/* cartdata: 32 words; the PC-FX platform persists them to backup RAM
+ * (/SRAM/BEEDAY/SCORE.DAT) when p8_cart_dirty is seen set. */
 static int32_t cart_ram[32];
+volatile int p8_cart_dirty;
 
 int32_t p8_dget(int i)
 {
@@ -588,7 +649,15 @@ int32_t p8_dget(int i)
 
 void p8_dset(int i, int32_t v)
 {
-    if ((unsigned)i < 32u) cart_ram[i] = v;
+    if ((unsigned)i < 32u && cart_ram[i] != v) {
+        cart_ram[i] = v;
+        p8_cart_dirty = 1;
+    }
+}
+
+int32_t *p8_cartdata(void)
+{
+    return cart_ram;
 }
 
 void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh)

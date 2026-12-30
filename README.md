@@ -16,16 +16,20 @@ built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
 (v1/v2 captures are still in `docs/images/`.)
 
-## Status: v5 — Audio (v5.0.0)
+## Status: v6 — PC-FX polish: steady 30 Hz (v6.0.0)
 
-**v5 is complete and verified.** The game now has sound: PICO-8's four-channel
-SFX/music player runs in `src/p8_sound.c` on four channels of the PC-FX
-SoundBox PSG (music theme + hurry loop, all SFX, medal fanfares, hurry
-sting, results blips); verified with a `pcfx-headless --wav` capture (120 Hz
-audio ticks, A4=440 pitch table, FFT peaks match the score) at unchanged
-30 ticks/s. See [docs/versions/v5.md](docs/versions/v5.md).
+**v6 is complete and verified.** A performance pass: the framebuffer is
+stored packed in the PC-FX 4bpp word format (upload = plain word copy),
+tile blits have an unaligned fast path, and a play-background cache serves
+stationary ticks. Every measured window — title, hover, flying with pollen,
+whole scripted run — now runs at a steady **30.01 ticks/s** in `pcfx-headless`
+with rendering byte-identical to v5. See
+[docs/versions/v6.md](docs/versions/v6.md). (Audio unchanged from v5; high
+score persistence still pending real-BIOS validation.)
 
-Previously (v4): day-summary screen after level 4, top-5 high scores with
+Previously (v5): PICO-8's four-channel SFX/music player runs in
+`src/p8_sound.c` on four channels of the PC-FX SoundBox PSG — see
+[docs/versions/v5.md](docs/versions/v5.md). And (v4): day-summary screen after level 4, top-5 high scores with
 three-letter name entry, title high-score table, recorded attract-mode demos
 (idle on the title → attract; pad press → play) — see
 [docs/versions/v4.md](docs/versions/v4.md). (v3.0.1 fixed a PC-FX
@@ -125,6 +129,7 @@ python tools/ppm_to_png.py title.ppm title.png
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v6 and exit criteria |
+| [docs/versions/v6.md](docs/versions/v6.md) | v6: packed framebuffer, unaligned tile path, play background cache, rates |
 | [docs/versions/v5.md](docs/versions/v5.md) | v5: audio engine, PSG output, approximations, evidence |
 | [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |
 | [docs/versions/v3.md](docs/versions/v3.md) | v3: critters, rules, second PC-FX performance pass, evidence |

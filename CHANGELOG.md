@@ -5,6 +5,40 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v6.0.0 — 2026-12-29 — PC-FX polish: steady 30 Hz
+
+Details and measurements: [docs/versions/v6.md](docs/versions/v6.md).
+
+### Changed (performance; rendering pixel-identical to v5)
+- **Packed 4bpp framebuffer**: `p8_screen` is stored in the BG0 16-colour word
+  format (32 × 16-bit words per row, 4 pixels/word, leftmost in bits 15..12).
+  KRAM upload is now a plain word copy (no per-word nibble packing); fills,
+  two-colour patterns and baked sprites (16 KB, nibble masks) work on 16-bit
+  words; `px_set` uses a switch so shifts are immediates.
+- **Unaligned tile fast path**: tiles at `dx0 % 4` 1..3 are nibble-shifted
+  across three screen words with immediate shifts — the baked fast path now
+  applies at every camera alignment.
+- **Play background cache**: sky base + clouds + map (keyed by level, cam_x
+  and `p8_map_epoch`, bumped by `p8_mset`) is memcpy'd back on stationary
+  ticks (hover/collect/idle) and rebuilt only when the camera moves; stars
+  and landmark are drawn separately on top.
+- Host PPM output decodes the packed screen; title/entry cache uses the same
+  layout. `p8_cart_dirty`/`p8_cartdata()` accessors added for future save
+  wiring.
+
+### Verified
+- Host frames byte-identical to v5 baselines (11 frames incl. levels 2/3,
+  unaligned camera); `field_pairs.py` 6/6 + 4/4 identical; tests 133/133.
+- `pcfx-headless` rates: **30.01 ticks/s** for the whole scripted run,
+  flying, hovering and the title (v5 dipped to ~29.4 in flight; the
+  intermediate packed build dipped to 24 until the unaligned fast path).
+- Binary 71,068 bytes; `__end = 0x31c00`.
+
+### Tried and withdrawn
+- High-score persistence via the BIOS filesystem: hangs under the HLE BIOS
+  (dispatcher unavailable) → reverted; scores remain RAM-only pending a
+  real-BIOS build. Audio polish not done in this version.
+
 ## v5.0.0 — 2026-12-29 — Audio
 
 Details, approximations and evidence: [docs/versions/v5.md](docs/versions/v5.md).

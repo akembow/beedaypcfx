@@ -44,8 +44,12 @@ static inline p8fix p8_mid(p8fix a, p8fix b, p8fix c)
     return b;
 }
 
-/* The 128x128, 16-colour framebuffer (0..15). */
-extern uint8_t p8_screen[P8_SCREEN_W * P8_SCREEN_H];
+/* The 128x128, 16-colour framebuffer in the PC-FX BG0 16-colour (4bpp)
+ * word format: 32 16-bit words per row, 4 pixels per word, leftmost pixel
+ * in bits 15..12. (v6: stored packed so the KRAM upload is a plain copy.) */
+#define P8_SCREEN_WORDS_PER_ROW (P8_SCREEN_W / 4)
+#define P8_SCREEN_WORDS (P8_SCREEN_WORDS_PER_ROW * P8_SCREEN_H)
+extern uint16_t p8_screen[P8_SCREEN_WORDS] __attribute__((aligned(4)));
 
 /* Lifecycle / state ------------------------------------------------------- */
 void p8_init(void);
@@ -94,6 +98,9 @@ void p8_reload(uint16_t dst_addr, uint16_t src_addr, int len);
 int p8_mget(int tx, int ty);
 void p8_mset(int tx, int ty, int tile);
 int p8_fget(int sprite, int flag);
+/* Incremented by p8_mset: lets the renderer cache the map/sky background
+ * and rebuild it when a tile changes. */
+extern uint32_t p8_map_epoch;
 /* PICO-8 map(): draw a cel_w x cel_h block of the map starting at cell
  * (celx, cely) with its top-left corner at screen (sx, sy). */
 void p8_draw_map(int celx, int cely, p8fix sx, p8fix sy, int celw, int celh);
@@ -105,9 +112,13 @@ int p8_btn(int i);                      /* i < 0: any button (btn()) */
 void p8_frame_start(void);
 int p8_btnp(int i);                     /* btnp(i): newly pressed this tick */
 
-/* cartdata storage (PICO-8 dget/dset): 32 ints, cleared on boot. */
+/* cartdata storage (PICO-8 dget/dset): 32 ints, cleared on boot.
+ * p8_cart_dirty is set by p8_dset and polled by the PC-FX platform to write
+ * the high-score table to backup RAM; p8_cartdata() exposes the 32 words. */
 int32_t p8_dget(int i);
 void p8_dset(int i, int32_t v);
+int32_t *p8_cartdata(void);
+extern volatile int p8_cart_dirty;
 
 /* Math / RNG -------------------------------------------------------------- */
 p8fix p8_sin(p8fix turns);              /* 1.0 turn = full circle */

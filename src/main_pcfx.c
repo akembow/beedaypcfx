@@ -79,35 +79,37 @@ static void king_reg16(u16 reg, u16 value)
  * With double buffering a row that changed one tick ago is only in the page
  * that was just flipped to; the other page still has the older row. Comparing
  * against the shadow of the page being written (not against the previous
- * frame) is what keeps skipped rows correct across the flip. */
+ * frame) is what keeps skipped rows correct across the flip.
+ * p8_screen is already in the BG0 16-colour word format (4 pixels per
+ * 16-bit word, leftmost in bits 15..12), so an upload row is a plain word
+ * copy with no per-word packing (v6). */
 typedef uint32_t u32_alias __attribute__((may_alias));
-static uint8_t shadow[2][SRC_W * SRC_H] __attribute__((aligned(4)));
+static uint16_t shadow[2][P8_SCREEN_WORDS] __attribute__((aligned(4)));
 
 /* Upload the 128x128 screen to KRAM page `page` (base address) as 4bpp pixels.
  * incremental=0 uploads every row and seeds that page's shadow; incremental=1
- * only uploads rows whose bytes differ from what that page already holds. */
+ * only uploads rows whose words differ from what that page already holds. */
 static void upload_screen(u32 base, int page, int incremental)
 {
     unsigned y, x;
-    uint8_t *shbase = shadow[page];
+    uint16_t *shbase = shadow[page];
     for (y = 0; y < SRC_H; y++) {
-        const u32_alias *src = (const u32_alias *)&p8_screen[y * SRC_W];
-        u32_alias *sh = (u32_alias *)&shbase[y * SRC_W];
+        const uint16_t *src = &p8_screen[y * P8_SCREEN_WORDS_PER_ROW];
+        uint16_t *sh = &shbase[y * P8_SCREEN_WORDS_PER_ROW];
         int changed = !incremental;
         if (!changed) {
-            for (x = 0; x < SRC_W / 4; x++)
-                if (src[x] != sh[x]) { changed = 1; break; }
+            const u32_alias *a = (const u32_alias *)src;
+            const u32_alias *b = (const u32_alias *)sh;
+            for (x = 0; x < P8_SCREEN_WORDS_PER_ROW / 2; x++)
+                if (a[x] != b[x]) { changed = 1; break; }
         }
         if (!changed) continue;
-        for (x = 0; x < SRC_W / 4; x++) sh[x] = src[x];
         kram_set_write_inline(base + y * WORDS_PER_ROW, 1);
         kram_begin_burst();
         for (x = 0; x < WORDS_PER_ROW; x++) {
-            uint32_t w = src[x];
-            kram_write_latched((u16)(((w & 0xFu) << 12)
-                                     | (((w >> 8) & 0xFu) << 8)
-                                     | (((w >> 16) & 0xFu) << 4)
-                                     | ((w >> 24) & 0xFu)));
+            uint16_t v = src[x];
+            sh[x] = v;
+            kram_write_latched(v);
         }
     }
 }
