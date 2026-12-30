@@ -128,12 +128,6 @@ Notes on v2 usage:
 
 ## Sprites, flags, map
 
-- **v7.2 bee override**: sprites 16..25 are overwritten in the expanded
-  sheet at `p8_init()` with the port's hand-redrawn bee art
-  (`src/p8_bee_art.h`; same 8x8 cells and palette, rounder corners, orange
-  shade row under the yellow stripes, fuller wing). The generated `p8_gfx`
-  sheet asset itself stays the cart's; `p8_sheet_px(x,y)` returns the
-  expanded (overridden) sheet pixel, used by the hi-res `hi_spr` blitter.
 - Sprite sheet stored nibble-packed (`p8_gfx[y][x>>1]`, low nibble = even x);
   `p8_gfx_pixel(x,y)` reads it. It is the cart's full 128x128 sheet; the art
   only uses sprites 0..127 (rows 0..63), rows 64..127 hold level maps 3 and 4
