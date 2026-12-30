@@ -148,6 +148,22 @@ skip). In C this is written as index loops that do not advance after a
 delete. If PICO-8 turns out to skip, the visible difference is only how many
 carried pollen grains transfer per flower touch in `bump_flower`.
 
+## Audio (v5)
+
+- `sfx(n, [channel])`: one-shot on the given channel (0–3); `n = -1` stops
+  the channel. `music(n, [fade], mask)`: plays patterns from `n` on the
+  channels in `mask` (cart uses mask 7 → channels 0–2); `music(-1)` stops
+  (fade time ignored). Pattern advance when the longest channel SFX ends;
+  loop-end flag jumps back to the starting pattern.
+- Note fields: pitch 0–63 (33 = A4 440 Hz), waveform 0–7, volume 0–7,
+  effect 0–7. Effects approximated: 1 slide (linear to next note pitch),
+  2 vibrato (±0.5 semitone @ 8 Hz), 3 drop (2 octaves down), 4/5 fade
+  in/out (linear), 6/7 arpeggio (0/+4/+7 at 2/4 ticks per step).
+- Waveforms are 32-step 5-bit PSG tables approximating PICO-8's synth
+  (triangle, tilted saw, saw, square, pulse, organ, noise, phaser).
+- PC-FX mapping: PICO-8 channels 0–3 → SoundBox PSG channels 0–3; the PSG's
+  hardware noise (channels 4–5) is not used (wave 6 is a noise waveform).
+
 ## Controls
 
 `btn(i)` bits used by the cart: 0 left, 1 right, 2 up, 3 down, 4 O (z), 5 X
@@ -165,7 +181,7 @@ cart's `advance()`.
 
 | PICO-8 feature | v1 treatment | Planned |
 |---|---|---|
-| `sfx`, `music` | no-ops (silent) | v5 |
+| `sfx`, `music` | implemented in `src/p8_sound.c` (v5): 4 voices, 1/120 s ticks, pitch/wave/vol/effect, loops, music patterns with loop flags and channel mask, SFX overriding a music channel | see [versions/v5.md](versions/v5.md) for the effect/wave approximations |
 | `cartdata`, `dget`, `dset` | not called | v4 (PC-FX backup RAM) |
 | `menuitem`, `poke(0x5f2c/0x5f2d)`, `stat(30..34)` | ignored | never (PC-FX has no PICO-8 host layer) |
 | `fillp` fractional flags, `palt`, `pal(tbl, p)`, `sspr` fractional sizes | unsupported | only if a later version needs them |

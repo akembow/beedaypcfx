@@ -16,13 +16,19 @@ built CD image in the `pcfx-headless` emulator (HLE BIOS).
 
 (v1/v2 captures are still in `docs/images/`.)
 
-## Status: v4 — Meta game (v4.0.0)
+## Status: v5 — Audio (v5.0.0)
 
-**v4 is complete and verified.** On top of v3 it adds the day-summary screen
-after level 4 (tier, nectar count, bonus, animated honey drop), top-5 high
-scores with three-letter name entry, the title high-score table, and the
-recorded attract-mode demos (idle on the title → attract; pad press → play).
-See [docs/versions/v4.md](docs/versions/v4.md). (v3.0.1 fixed a PC-FX
+**v5 is complete and verified.** The game now has sound: PICO-8's four-channel
+SFX/music player runs in `src/p8_sound.c` on four channels of the PC-FX
+SoundBox PSG (music theme + hurry loop, all SFX, medal fanfares, hurry
+sting, results blips); verified with a `pcfx-headless --wav` capture (120 Hz
+audio ticks, A4=440 pitch table, FFT peaks match the score) at unchanged
+30 ticks/s. See [docs/versions/v5.md](docs/versions/v5.md).
+
+Previously (v4): day-summary screen after level 4, top-5 high scores with
+three-letter name entry, title high-score table, recorded attract-mode demos
+(idle on the title → attract; pad press → play) — see
+[docs/versions/v4.md](docs/versions/v4.md). (v3.0.1 fixed a PC-FX
 double-buffer flicker from the v3.0.0 dirty-row upload; v3.0.2 fixed
 unaligned word writes in the baked tile blit that mangled ground/platform
 columns on the V810 — see the fix notes in
@@ -60,11 +66,17 @@ src/game_internal.h     shared state between game.c and game_draw.c
 src/game.c              game logic (title, play loop, flowers, followers, hive,
                         exit, results, enemies, frogs, butterflies, hummingbird)
 src/game_draw.c         drawing (sky system, title, play field, critters, HUD, overlays)
+src/p8_sound.h  p8_sound.c  PICO-8 audio engine (4 voices, music patterns,
+                        effects) → platform hook
+src/p8_sound_waves.inc  PSG 32-step waveform tables
+src/p8_psg_div.inc      PICO-8 pitch -> PSG divider table
 src/main_pcfx.c         PC-FX platform: KING BG0 4bpp, KRAM bank A/B flip,
-                        dirty-row upload, pad, 30 Hz loop
+                        dirty-row upload, SoundBox PSG voices, pad, 30 Hz loop
 src/main_host.c         host harness: scripted buttons, CSV trace, PPM frames, --warp
 tests/test_flow.c       white-box host test: stage/exit/results/day flow (35 checks)
 tests/test_critters.c   white-box host test: enemies/frogs/butterflies/hummingbird (59 checks)
+tests/test_meta.c       white-box host test: attract mode, idle, high scores (9 checks)
+tests/test_audio.c      white-box host test: SFX/music engine voice parameters (22 checks)
 tools/p8_extract.py     .p8 -> C assets
 tools/build.py          build driver: assets | host | test | pcfx | disc | emu | all
 tools/emu/v2_play.txt   emulator input script for the v2 verification
@@ -113,6 +125,7 @@ python tools/ppm_to_png.py title.ppm title.png
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | one entry per released version |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v6 and exit criteria |
+| [docs/versions/v5.md](docs/versions/v5.md) | v5: audio engine, PSG output, approximations, evidence |
 | [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |
 | [docs/versions/v3.md](docs/versions/v3.md) | v3: critters, rules, second PC-FX performance pass, evidence |
 | [docs/versions/v2.md](docs/versions/v2.md) | v2: play loop scope, deviations, PC-FX performance work, evidence |

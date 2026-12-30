@@ -32,6 +32,13 @@ static const uint32_t palette[16] = {
 
 uint32_t p8_time_ms(void) { return 0; }
 
+/* host audio stub: the PICO-8 sound engine drives this instead of PSG hardware */
+void p8s_plat_init(void) { }
+void p8s_plat_voice(int ch, int on, int freq, int vol5, int wave)
+{
+    (void)ch; (void)on; (void)freq; (void)vol5; (void)wave;
+}
+
 static void write_ppm(const char *path, int scale)
 {
     FILE *f = fopen(path, "wb");

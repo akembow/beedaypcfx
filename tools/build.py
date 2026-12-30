@@ -52,7 +52,7 @@ V810_CFLAGS = [
     "-mllvm", "-disable-loop-idiom-memset",
     "-mllvm", "-disable-loop-idiom-memcpy",
 ]
-GAME_SOURCES = ["game.c", "game_draw.c", "p8.c"]
+GAME_SOURCES = ["game.c", "game_draw.c", "p8.c", "p8_sound.c"]
 V810_SOURCES = ["main_pcfx.c"] + GAME_SOURCES
 V810_GEN = ["assets/generated/p8_assets.c"]
 
@@ -196,7 +196,7 @@ def cmd_test():
         cmd_assets()
     cc = find_host_cc()
     env = {"PATH": str(Path(cc[0]).parent) + os.pathsep + os.environ.get("PATH", "")}
-    for test in ("test_flow.c", "test_critters.c", "test_meta.c"):
+    for test in ("test_flow.c", "test_critters.c", "test_meta.c", "test_audio.c"):
         out = outdir / f"{Path(test).stem}{EXE}"
         run(cc + [
             "-O2", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter",

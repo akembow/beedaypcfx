@@ -5,6 +5,11 @@
 #include "game_internal.h"
 
 uint32_t p8_time_ms(void) { return 0; }
+void p8s_plat_init(void) { }
+void p8s_plat_voice(int ch, int on, int freq, int vol5, int wave)
+{
+    (void)ch; (void)on; (void)freq; (void)vol5; (void)wave;
+}
 
 static int checks, fails;
 

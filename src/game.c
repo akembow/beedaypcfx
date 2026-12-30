@@ -11,6 +11,7 @@
  */
 #include "game_internal.h"
 #include "p8_attract.h"
+#include "p8_sound.h"
 
 #include <string.h>
 
@@ -94,12 +95,12 @@ static const int32_t lv_coc[4][4] = {
 static const int lv_coc_n[4] = { 0, 2, 4, 2 };
 
 /* medals (line 76): {time limit, colour, bonus(k), name} */
-typedef struct { int t, col, bonus; const char *name; } Medal;
+typedef struct { int t, col, bonus, sfx; const char *name; } Medal;
 static const Medal medals[4] = {
-    { 30, 7, 75, "platinum" },
-    { 60, 10, 30, "gold" },
-    { 100, 12, 18, "silver" },
-    { 140, 4, 9, "bronze" },
+    { 30, 7, 75, 21, "platinum" },
+    { 60, 10, 30, 20, "gold" },
+    { 100, 12, 18, 19, "silver" },
+    { 140, 4, 9, 18, "bronze" },
 };
 
 const int fill_px[4] = { 3, 4, 2, 5 };   /* line 161, 1-based in Lua */
@@ -163,6 +164,13 @@ Entry entry;
 static int idle_t;
 static uint32_t raw_buttons;        /* btn0(): the real pad, even in attract */
 static int atr_buttons;             /* tape byte for the current attract tick */
+
+/* ---- v5 audio hooks (PICO-8 sfx()/music() semantics live in p8_sound.c) ---- */
+static int music_on = 1;
+static int hurry_sting;
+static void snd_sfx(int n, int ch) { p8s_sfx(n, ch); }
+static void play_music(int pat) { if (music_on) p8s_music(pat, 7); }
+static void stop_music(void) { p8s_music_stop(); }
 
 /* Attract / entry timers (frames unless noted), line 1380-1387 */
 #define ATR_IDLE_SECS  6            /* seconds (title_t is in 16.16 s) */
@@ -500,7 +508,9 @@ static void check_unreachable(void)   /* line 318 */
         exit_flash = 120;
         hurry = 1;
         hurry_at = time_fx;
-        /* sfx(snd_mercy), play_music(hurry_pattern), hurry_sting: v5 */
+        snd_sfx(14, 3);                         /* snd_mercy */
+        play_music(4);                          /* hurry_pattern */
+        hurry_sting = 14;
     }
 }
 
@@ -510,6 +520,7 @@ static void bump_flower(Flower *f)    /* line 328 */
     if (f->state == FLOWER_FRESH) {
         f->state = FLOWER_SPENT;
         p8_mset(f->tx, f->ty, f->col + 1);
+        snd_sfx(5, 3);
         spawn_pollen_burst(f->tx * 8 + 4, f->ty * 8 + 4, key, f->col);
     } else if (f->state == FLOWER_READY) {
         if (!p.nectar && carried_count() == 0) {
@@ -517,6 +528,7 @@ static void bump_flower(Flower *f)    /* line 328 */
             p.nsrc = (int)(f - flowers);
             f->state = FLOWER_SPENT;
             f->filled = 0;
+            snd_sfx(8, 3);
         } else {
             f->deny = 12;
         }
@@ -550,7 +562,8 @@ static void bump_flower(Flower *f)    /* line 328 */
             d = sb_int(pay_pop.s, f->filled);
             d = sb_str(d, "/");
             sb_int(d, NECTAR_COST);
-            if (f->filled >= NECTAR_COST) f->state = FLOWER_READY;
+            if (f->filled >= NECTAR_COST) { f->state = FLOWER_READY; snd_sfx(10, 3); }
+            else snd_sfx(9, 3);
             check_unreachable();
         } else if (blocked) {
             f->deny = 12;
@@ -595,6 +608,7 @@ static void try_pickup(int tx, int ty)   /* line 875 */
         if (count < CARRY_LIMIT && !p.nectar) {
             int fi;
             Follower *f;
+            snd_sfx(count < 4 ? count : 4, 3);
             p8_mset(tx, ty, 0);
             fi = add_follower();
             if (fi < 0) return;
@@ -627,6 +641,7 @@ static void collect_loose_pollen(void)   /* line 892 */
                 f->pickup_delay--;
             } else if (count < CARRY_LIMIT && !p.nectar) {
                 if (near_(p.x, p.y, f->x, f->y, 6)) {
+                    snd_sfx(count < 4 ? count : 4, 3);
                     f->loose = 0;
                     f->floating = 0;
                     f->dx = 0;
@@ -653,10 +668,14 @@ static void show_payout(int v)        /* line 992 */
 static void deliver_pollen(void)      /* line 1000 */
 {
     int delivered = carried_count();
-    if (delivered > 0) hive_haul = 90;
+    if (delivered > 0) {
+        snd_sfx(7, 3);
+        hive_haul = 90;
+    }
     if (p.nectar) {
         p.nectar = 0;
         nectars_done += 1;
+        snd_sfx(11, 3);
         hive_haul = 90;
         pay_pop.t = 45;
         pay_pop.x = p.x;
@@ -747,7 +766,7 @@ static void escalate(void)              /* line 149 */
         e->x = fmod_floor_(ax, MAP_W);
         nenemies++;
         spawn_flash = 60;
-        /* sfx(snd_swarm) unless hurry: v5 */
+        if (!hurry) snd_sfx(15, 3);             /* snd_swarm */
     }
 }
 
@@ -767,6 +786,7 @@ static void scatter_pollen(void)        /* line 965 */
     int i;
     if (hit_cd > 0) return;
     hit_cd = 30;
+    snd_sfx(6, 3);
     for (i = 0; i < nfollowers; i++) {
         Follower *f = &followers[i];
         if (f->dead) continue;
@@ -786,7 +806,8 @@ static void hurt(void)                  /* line 954 */
     if (carried_count() == 0) {
         game_over = 1;
         p.nectar = 0;
-        /* stop_music(300); sfx(12): v5 */
+        stop_music();                           /* cart: stop_music(300) */
+        snd_sfx(12, 3);
     } else {
         scatter_pollen();
     }
@@ -833,6 +854,7 @@ static void update_frogs(void)          /* line 374 */
             } else if (p8_abs(bx - mx) < P8_F(96) && p.y > P8_F(99) && p.stun <= 0) {
                 g->st = 1;
                 g->t = frog_wind;
+                snd_sfx(6, 3);
             }
         } else if (g->st == 1) {
             if (p.stun > 0) {
@@ -911,6 +933,7 @@ static void update_butterflies(void)    /* line 438 */
                 c->grace = 0;
                 c->run = 0;
                 c->nheld = 0;
+                snd_sfx(6, 3);
             }
             continue;                   /* Lua if/else: opening tick skips flight */
         }
@@ -954,6 +977,7 @@ static void update_butterflies(void)    /* line 438 */
                 /* body bump: laden = bust (never punished); empty bump = stun */
                 if (c->nheld == 0 && back < 0 && !p.nectar && p.stun <= 0) {
                     p.stun = grudge;
+                    snd_sfx(6, 3);
                 }
                 for (j = 0; j < c->nheld; j++) {
                     Follower *f = &followers[c->held[j]];
@@ -973,6 +997,7 @@ static void update_butterflies(void)    /* line 438 */
                     c->held[c->nheld++] = (int16_t)back;
                     p.stun = grudge;
                     c->run = grudge;
+                    snd_sfx(6, 3);
                 }
                 n = carried_count();
                 if (c->run <= 0 && n < CARRY_LIMIT && !p.nectar) {
@@ -996,6 +1021,7 @@ static void update_butterflies(void)    /* line 438 */
                                 int ni = add_follower();
                                 if (ni >= 0) followers[ni] = saved;
                             }
+                            snd_sfx(n < 4 ? n : 4, 3);
                             if (c->nheld == 0) c->grace = grudge;
                             break;
                         }
@@ -1030,6 +1056,7 @@ static void update_hummingbird(void)    /* line 571 */
         p.stun = grudge;
         p.kx = p.x < hum.x ? -P8_F(4) : P8_F(4);
         hum.cd = hum_cd;
+        snd_sfx(6, 3);
     }
     hum.touch = touching;
     tx = hum.px;
@@ -1047,6 +1074,7 @@ static void update_hummingbird(void)    /* line 571 */
             f->filled = NECTAR_COST;
             p.nectar = 0;
             hum.cd = hum_cd;
+            snd_sfx(6, 3);
         }
     } else {
         int fi = hum.has_tgt ? hum.tgt : -1;
@@ -1175,6 +1203,8 @@ static void check_exit(void)          /* line 793 */
             if (got_completion) add_score(COMPLETION_BONUS);
             every_drop = got_completion && nectars_done >= max_nectars;
             if (every_drop) add_score(EVERY_DROP_BONUS);
+            stop_music();                       /* cart: stop_music(0) */
+            if (m) snd_sfx(m->sfx, 0);          /* medal fanfare */
             {
                 ResultLine tmp[MAX_RESULTS];
                 tally_shown = 0;
@@ -1404,7 +1434,8 @@ static void start_stage(void)         /* line 214 */
                   + (total_pollen - max_nectars * NECTAR_COST) < QUOTA)
             max_nectars -= 1;
     }
-    /* sfx(-1, fanfare_chan); play_music(music_theme); menuitem: v4/v5 */
+    snd_sfx(-1, 0);                             /* fanfare_chan */
+    play_music(0);                              /* music_theme */
 }
 
 /* ------------------------------------------------------- title / advance --- */
@@ -1507,6 +1538,7 @@ static void end_attract(void)         /* line 1406 */
     hs_show = 1;
     p8_srand(p8_time_ms() | 1u);      /* cart: srand(t()) */
     title_sky();
+    play_music(0);                    /* music_theme */
 }
 
 static void start_entry(void);
@@ -1564,6 +1596,8 @@ static void update_entry(void)        /* line 1487 */
         title_t = 0;
         hs_show = 1;
         title_sky();
+        snd_sfx(-1, 0);                         /* fanfare_chan */
+        play_music(0);                          /* music_theme */
     }
 }
 
@@ -1592,7 +1626,10 @@ static void play_update(void)         /* _update play body, line 709 */
     if (time_fx < P8_F(9999)) time_fx += TICK_1_30;
     if (card > 0) card--;
     escalate();
-    /* v5: update_sound() */
+    if (hurry_sting > 0) {
+        hurry_sting -= 1;
+        if (hurry_sting == 0) snd_sfx(16, 3);   /* snd_hurry */
+    }
     if (hit_cd > 0) hit_cd--;
 
     if (is_grounded()) {
@@ -1685,6 +1722,7 @@ static void play_update(void)         /* _update play body, line 709 */
 void game_update(void)
 {
     p8_frame_start();                     /* btnp() edges for this tick */
+    p8s_tick(); p8s_tick(); p8s_tick(); p8s_tick();   /* 4 x 1/120 s per 30 Hz tick */
     /* idle_t = btn0() > 0 and 0 or min(idle_t + 1, 32000) */
     if (gbtn0()) idle_t = 0;
     else if (idle_t < 32000) idle_t++;
@@ -1717,7 +1755,7 @@ void game_update(void)
         if (level_complete) {
             if (tally_shown < tally_total && flash_timer % TALLY_GAP == 0) {
                 tally_shown++;
-                /* sfx(snd_blip, sfx_chan): v5 */
+                snd_sfx(17, 3);                 /* snd_blip */
             }
         } else if (flash_timer > ATR_OVER) {
             abandon();
@@ -1783,6 +1821,8 @@ void game_init(int force_level)
     atr_len = 0;
     raw_buttons = 0;
     entry.active = 0;
+    hurry_sting = 0;
+    p8s_init();
 
     if (force_level >= 1 && force_level <= 4)
         game_lvl = force_level;

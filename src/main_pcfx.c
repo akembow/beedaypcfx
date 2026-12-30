@@ -21,9 +21,11 @@
 #include <pcfx/king.h>
 #include <pcfx/tetsu.h>
 #include <pcfx/contrlr.h>
+#include <pcfx/sound.h>
 
 #include "game.h"
 #include "p8.h"
+#include "p8_sound.h"
 
 /* ------------------------------------------------------------- layout --- */
 
@@ -186,6 +188,73 @@ static uint32_t read_buttons(void)
 uint32_t p8_time_ms(void)
 {
     return 0;       /* no wall clock needed; game time is frame-based */
+}
+
+/* ---- audio: SoundBox PSG, channels 0..3 = PICO-8 channels 0..3 ----
+ * libgamefx psg_* are single I/O port writes (0x100..0x10C). A channel's
+ * waveform RAM is 32 x 5-bit samples and its write index auto-advances, so a
+ * waveform is always rewritten as all 32 samples while its volume is 0. */
+static int psg_sel = -1;
+static int psg_wave_cur[4] = { -1, -1, -1, -1 };
+static int psg_on[4], psg_vol[4], psg_freq[4];
+
+static void psg_select(int ch)
+{
+    if (psg_sel != ch) {
+        psg_set_channel((u8)ch);
+        psg_sel = ch;
+    }
+}
+
+void p8s_plat_init(void)
+{
+    unsigned ch, i;
+    psg_set_main_volume(12, 12);
+    for (ch = 0; ch < 4; ch++) {
+        psg_select((int)ch);
+        psg_set_balance(15, 15);
+        psg_set_volume(0, 0, 0);
+        for (i = 0; i < 32; i++) psg_waveform_data(p8s_wave[0][i]);
+        psg_wave_cur[ch] = 0;
+        psg_on[ch] = 0;
+        psg_vol[ch] = 0;
+        psg_freq[ch] = 0;
+    }
+    psg_sel = -1;
+}
+
+void p8s_plat_voice(int ch, int on, int freq, int vol5, int wave)
+{
+    unsigned i;
+    if (ch < 0 || ch > 3) return;
+    if (!on) {
+        if (psg_on[ch]) {
+            psg_select(ch);
+            psg_set_volume(0, 0, 0);
+            psg_on[ch] = 0;
+            psg_vol[ch] = 0;
+        }
+        return;
+    }
+    if (wave != psg_wave_cur[ch]) {
+        psg_select(ch);
+        psg_set_volume(0, 0, 0);       /* quiet while rewriting wave RAM */
+        for (i = 0; i < 32; i++) psg_waveform_data(p8s_wave[wave][i]);
+        psg_wave_cur[ch] = wave;
+        psg_on[ch] = 0;
+        psg_vol[ch] = 0;
+    }
+    if (freq != psg_freq[ch] || !psg_on[ch]) {
+        psg_select(ch);
+        psg_set_freq((u16)freq);
+        psg_freq[ch] = freq;
+    }
+    if (vol5 != psg_vol[ch] || !psg_on[ch]) {
+        psg_select(ch);
+        psg_set_volume((u8)vol5, 1, 0);
+        psg_vol[ch] = vol5;
+        psg_on[ch] = 1;
+    }
 }
 
 /* Show a KRAM page: point BG0 at it and put the ROTATE slots of the BG0

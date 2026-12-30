@@ -109,6 +109,31 @@ wait_frame()  -> if flip pending: flip_to(pending page): rewrite BG0 microprogra
 | KRAM | BG0 page 0: 0x00000..0x00FFF words (bank A); page 1: 0x20000..0x20FFF (bank B) |
 | disc | boot binary 51,104 bytes (25 sectors), track 1 audio lead 427 sectors |
 
+## Audio (v5)
+
+```
+game.c sfx()/music() hooks ──> p8_sound.c (PICO-8 player) ──> p8s_plat_voice(ch,on,freq,vol5,wave)
+  4 x p8s_tick() per 30 Hz tick (1/120 s audio ticks)              │
+                                                                   ├─ main_pcfx.c: SoundBox PSG ch 0..3
+                                                                   │   (wave RAM 32x5-bit, cached writes)
+                                                                   └─ main_host.c / tests: stub / recorder
+```
+
+- `p8_sound.c` owns the 4 voices, note timing (speed = ticks/note), loop
+  points, effects (slide/vibrato/drop/fades/arp), and the music player
+  (patterns from `p8_audio.h`, loop flags, channel mask). Pitch is 16.16
+  semitones → PSG divider via `p8_psg_div.inc` (interpolated for slides);
+  volume 0–7 → 5-bit table.
+- Music pattern duration = 32 notes × speed of the longest channel SFX
+  (512 ticks for theme patterns, 384 for the hurry loop); `flags & 2`
+  (loop end) jumps back to the pattern passed to `music()`.
+- `main_pcfx.c` keeps a per-channel last-value cache so registers are only
+  touched on change; waveform RAM is rewritten (32 samples, channel muted)
+  only when a voice's wave id changes. All PSG access is single-byte I/O
+  (libgamefx `psg_*`), a few writes per note.
+- Audio data: 42 SFX + 6 music patterns extracted from the cartridge by
+  `tools/p8_extract.py` into `assets/generated/p8_audio.h`.
+
 ## Performance (v2 + v3)
 
 The software rasteriser redraws the whole 128x128 screen every tick and
