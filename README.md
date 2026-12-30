@@ -144,6 +144,7 @@ python tools/ppm_to_png.py title.ppm title.png
 | [docs/ROADMAP.md](docs/ROADMAP.md) | the version plan v1..v7 and exit criteria |
 | [docs/versions/v7.md](docs/versions/v7.md) | v7: native 256×240 title/entry/day, 5×7 font, 16-colour shading, dual BG0 layout, incremental redraw + dirty-row upload, rates |
 | [docs/versions/v7.1.md](docs/versions/v7.1.md) | v7.1: flat-yellow logo, double-size (10×) bee mascot, prompt moved lower, pre-built mascot strips |
+| [docs/versions/v7.2.1.md](docs/versions/v7.2.1.md) | v7.2.1: full revert of the v7.2.0 bee sprite experiment (back to the cart's bee art) |
 | [docs/versions/v6.md](docs/versions/v6.md) | v6: packed framebuffer, unaligned tile path, play background cache, rates |
 | [docs/versions/v5.md](docs/versions/v5.md) | v5: audio engine, PSG output, approximations, evidence |
 | [docs/versions/v4.md](docs/versions/v4.md) | v4: day summary screen, high scores + name entry, attract mode, evidence |

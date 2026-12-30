@@ -5,6 +5,25 @@ releases: one entry per version, each with its own document in
 `docs/versions/`. The original cartridge (`assets/source/bee.day.v16.p8`)
 is never modified.
 
+## v7.2.1 — 2026-12-30 — Revert v7.2.0 bee sprite upgrade
+
+Details: [docs/versions/v7.2.1.md](docs/versions/v7.2.1.md).
+
+### Reverted
+- **Full revert of v7.2.0** (`git revert 8391ccd`): removed
+  `src/p8_bee_art.h`, the `p8_init` sprite-sheet override and
+  `p8_sheet_px()`; `hi_spr` reads `p8_gfx_pixel()` again. Play-field bee,
+  attract banner, title mascot and day-summary bee are back to the cart's
+  original sprites 16..25.
+- v7.1.0 title art (flat yellow logo, 10× mascot, prompt at y=208) unchanged;
+  the v7.2 captures were removed and previews regenerated with the original
+  bee.
+
+### Verified
+- Tests 133/133; host play frame byte-identical to the v6 baseline; title
+  30.0 ticks/s, scripted play 30.01 ticks/s, `field_pairs` 3/3 identical;
+  binary 83,252 bytes, `__end = 0x5ba00`.
+
 ## v7.1.0 — 2026-12-30 — Title art tweaks: flat yellow logo, double-size bee
 
 Details: [docs/versions/v7.1.md](docs/versions/v7.1.md).
